@@ -809,16 +809,22 @@ struct IslandCount<Mark: View>: View {
     // The island asks for the least width first, so nothing here may give way to fit it.
     IslandWidth { isNarrow in
       HStack(spacing: 5) {
-        if markLast { number }
+        if markLast { number(isNarrow: isNarrow) }
         if !isNarrow || text.count == 1 { mark }
-        if !markLast { number }
+        if !markLast { number(isNarrow: isNarrow) }
       }
       .fixedSize()
     }
   }
 
-  private var number: some View {
-    Text(verbatim: text).font(.system(size: 14, weight: .semibold)).monospacedDigit().fixedSize()
+  @ViewBuilder private func number(isNarrow: Bool) -> some View {
+    let digits = Text(verbatim: text).font(.system(size: 14, weight: .semibold)).monospacedDigit()
+    // From five characters, as "10/12", it is wider than the upright island and is drawn smaller.
+    if isNarrow, text.count > 4 {
+      digits.lineLimit(1).minimumScaleFactor(0.6).frame(width: 32)
+    } else {
+      digits.fixedSize()
+    }
   }
 }
 
@@ -1241,7 +1247,7 @@ struct FollowHow: View {
         }
       case .working:
         if let steps = state.steps, !steps.isEmpty {
-          Text(verbatim: "\(min(steps.count { $0 == .done } + 1, steps.count))/\(steps.count)")
+          IslandCount(text: "\(min(steps.count { $0 == .done } + 1, steps.count))/\(steps.count)") { EmptyView() }
         } else if let done = state.done, let total = state.total, total > 0 {
           IslandCount(text: "\(min(done + 1, total))/\(total)") { PlanRing(done: done, total: total) }
         } else if state.count > 1 {
