@@ -10,12 +10,14 @@ extension Palette {
   static let kindDocument = Color(light: 0x2F6BD1, dark: 0x7FA9F2)
   static let kindSlides = Color(light: 0xC65A14, dark: 0xF2A066)
   static let kindSheet = Color(light: 0x1E7E4B, dark: 0x5CC88E)
+  static let kindDiagram = Color(light: 0xA8386B, dark: 0xEF93B8)
   /// Each kind's tint, behind its icon on a tile.
   static let kindWebTint = Color(light: 0xE6F2F4, dark: 0x1E3236)
   static let kindCanvasTint = Color(light: 0xF1EDFB, dark: 0x2B2540)
   static let kindDocumentTint = Color(light: 0xE8F0FC, dark: 0x1F2A3D)
   static let kindSlidesTint = Color(light: 0xFCEFE5, dark: 0x3A271B)
   static let kindSheetTint = Color(light: 0xE6F5EC, dark: 0x1B3326)
+  static let kindDiagramTint = Color(light: 0xF5E9EF, dark: 0x33212B)
   /// The ground an artifact's page lies on: white, and the darkest ground in dark so sheets
   /// stand out over it.
   static let paper = Color(light: 0xFFFFFF, dark: 0x0E0E10)
@@ -34,6 +36,7 @@ extension ArtifactKind {
     case .document: Palette.kindDocument
     case .slides: Palette.kindSlides
     case .sheet: Palette.kindSheet
+    case .diagram: Palette.kindDiagram
     }
   }
 
@@ -45,6 +48,7 @@ extension ArtifactKind {
     case .document: Palette.kindDocumentTint
     case .slides: Palette.kindSlidesTint
     case .sheet: Palette.kindSheetTint
+    case .diagram: Palette.kindDiagramTint
     }
   }
 
@@ -56,13 +60,15 @@ extension ArtifactKind {
     case .document: .file
     case .slides: .slides
     case .sheet: .table
+    case .diagram: .diagram
     }
   }
 
   /// The two colors of the glow its page lies over: its own, and a neighbor's.
   var glows: (Color, Color) {
-    let (web, canvas, document, slides, sheet) = (
-      Color(hex: 0x6CC0D2), Color(hex: 0xA88BEB), Color(hex: 0x7FA9F2), Color(hex: 0xF2A066), Color(hex: 0x5CC88E)
+    let (web, canvas, document, slides, sheet, diagram) = (
+      Color(hex: 0x6CC0D2), Color(hex: 0xA88BEB), Color(hex: 0x7FA9F2), Color(hex: 0xF2A066), Color(hex: 0x5CC88E),
+      Color(hex: 0xEF93B8)
     )
     return switch self {
     case .web: (web, document)
@@ -70,6 +76,7 @@ extension ArtifactKind {
     case .document: (document, web)
     case .slides: (slides, canvas)
     case .sheet: (sheet, web)
+    case .diagram: (diagram, canvas)
     }
   }
 
@@ -81,6 +88,7 @@ extension ArtifactKind {
     case .document: String(localized: "Documents")
     case .slides: String(localized: "Slides")
     case .sheet: String(localized: "Sheets")
+    case .diagram: String(localized: "Diagrams")
     }
   }
 
@@ -92,6 +100,7 @@ extension ArtifactKind {
     case .document: .doc
     case .slides: .slides
     case .sheet: .table
+    case .diagram: .diagram
     }
   }
 
@@ -103,6 +112,7 @@ extension ArtifactKind {
     case .document: String(localized: "Document")
     case .slides: String(localized: "Slides")
     case .sheet: String(localized: "Sheet")
+    case .diagram: String(localized: "artifact.kind.diagram", defaultValue: "Diagram")
     }
   }
 
@@ -113,6 +123,7 @@ extension ArtifactKind {
     case .document: String(localized: "Document")
     case .slides: String(localized: "Slides")
     case .sheet: String(localized: "Sheet")
+    case .diagram: String(localized: "artifact.kind.diagram", defaultValue: "Diagram")
     }
   }
 }

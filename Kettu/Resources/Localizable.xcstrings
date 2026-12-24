@@ -7052,6 +7052,16 @@
         }
       }
     },
+    "%lld pages · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 页 · %@"
+          }
+        }
+      }
+    },
     "%lld passed, no keys or tokens": {
       "localizations": {
         "zh-Hans": {
@@ -9226,6 +9236,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "用 DeepSeek 的 API key 代替登录。"
+          }
+        }
+      }
+    },
+    "A flow or a structure, with swimlanes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流程或结构图，可分泳道"
           }
         }
       }
@@ -14424,6 +14444,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "产物"
+          }
+        }
+      }
+    },
+    "artifact.kind.diagram": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagram"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图"
           }
         }
       }
@@ -22696,6 +22733,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "没能从 %2$@ 加载%1$@"
+          }
+        }
+      }
+    },
+    "Diagrams": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图"
+          }
+        }
+      }
+    },
+    "Lane %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "泳道 %@"
+          }
+        }
+      }
+    },
+    "Leads to %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指向 %@"
+          }
+        }
+      }
+    },
+    "Make a diagram artifact: ": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帮我做一张图成品："
+          }
+        }
+      }
+    },
+    "Open it on your computer.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在电脑上打开。"
           }
         }
       }
@@ -68452,6 +68539,16 @@
         }
       }
     },
+    "This diagram is empty": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这张图是空的"
+          }
+        }
+      }
+    },
     "This folder has more files than the list shows.": {
       "localizations": {
         "zh-Hans": {
@@ -70520,6 +70617,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "太大，无法预览"
+          }
+        }
+      }
+    },
+    "Too large to show here": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "太大了，手机上显示不了"
           }
         }
       }

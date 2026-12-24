@@ -1526,12 +1526,12 @@ struct ThreadArtifactCard: View {
     let frameInsets: EdgeInsets =
       switch kind {
       case .slides: EdgeInsets(top: 10, leading: 7, bottom: 10, trailing: 7)
-      case .sheet: EdgeInsets(top: 10, leading: 7, bottom: 10, trailing: 7)
+      case .sheet, .diagram: EdgeInsets(top: 10, leading: 7, bottom: 10, trailing: 7)
       case .document: EdgeInsets(top: 8, leading: 18, bottom: -6, trailing: 18)
       case .canvas: EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
       case .web: EdgeInsets(top: 9, leading: 14, bottom: -6, trailing: 14)
       }
-    return ZStack(alignment: kind == .slides || kind == .canvas ? .center : .top) {
+    return ZStack(alignment: kind == .slides || kind == .canvas || kind == .diagram ? .center : .top) {
       Palette.codeBlock
       if let artifact, live {
         ArtifactGlow(kind: artifact.kind, blur: 10)

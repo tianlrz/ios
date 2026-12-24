@@ -8,10 +8,16 @@ extension HostClient {
   /// `artifacts.changed`, a reconnect, a local mutation, or the cache freshness window.
   public func artifacts(deleted: Bool = false, forceRefresh: Bool = false) async throws -> [ArtifactSummary] {
     try await artifactCache.list(deleted: deleted, forceRefresh: forceRefresh) {
-      let list: [JSONValue] = try await self.call("artifacts.list", deleted ? ["deleted": true] : [:])
+      var params: JSONObject = ["types": Self.artifactTypes]
+      if deleted { params["deleted"] = true }
+      let list: [JSONValue] = try await self.call("artifacts.list", .object(params))
       return list.compactMap { try? $0.decode(as: ArtifactSummary.self) }
     }
   }
+
+  /// The types this app has viewers for. A computer gives a device that names none only the
+  /// first three, and the others without a type.
+  private static var artifactTypes: JSONValue { .array(ArtifactTypeName.allCases.map { .string($0.rawValue) }) }
 
   /// Marks cached artifact lists stale so the next `artifacts(deleted:)` call fetches from the host.
   public func invalidateArtifactLists() {
@@ -21,7 +27,7 @@ extension HostClient {
   /// The latest version without `version`.
   public func readArtifact(_ id: String, version: Int? = nil) async throws -> ArtifactContent {
     try await artifactCache.content(id: id, version: version) {
-      var params: JSONObject = ["id": .string(id)]
+      var params: JSONObject = ["id": .string(id), "types": Self.artifactTypes]
       if let version { params["version"] = .int(version) }
       return try await self.call("artifacts.read", .object(params))
     }
@@ -216,6 +222,7 @@ extension ArtifactKind {
       switch self {
       case .web, .canvas: .localWebViewPdf
       case .document, .slides, .sheet: .hostPrintPdf
+      case .diagram: nil
       }
     case .word, .markdown:
       self == .document ? .hostExport : nil

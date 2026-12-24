@@ -80,6 +80,7 @@
       ("database-cylinder", .databaseCylinder),
       ("design", .design),
       ("devices", .devices),
+      ("diagram", .diagram),
       ("discord", .discord),
       ("doc", .doc),
       ("dot", .dot),

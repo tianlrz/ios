@@ -79,6 +79,7 @@ extension ImageResource {
     .databaseCylinder: "database-cylinder",
     .design: "design",
     .devices: "devices",
+    .diagram: "diagram",
     .discord: "discord",
     .doc: "doc",
     .dot: "dot",

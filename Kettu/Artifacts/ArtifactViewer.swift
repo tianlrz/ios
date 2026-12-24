@@ -23,10 +23,13 @@ final class ArtifactViewerModel {
       case document(String)
       case slides(SlideDeck)
       case sheet(Workbook)
+      case diagram(Diagram)
       /// Made from a type, or a format of one, this app has no viewer for, named by the host or not.
       case unknownType
       /// Its content does not read as its format says.
       case unreadable
+      /// Its content is past what its format allows.
+      case tooLarge
     }
 
     var version: Int
@@ -265,6 +268,17 @@ final class ArtifactViewerModel {
       case .document: return .document(String(decoding: data, as: UTF8.self))
       case .slides: return (try? SlideDeck.parse(data)).map(Shown.Kind.slides) ?? .unreadable
       case .sheet: return (try? Workbook.parse(data)).map(Shown.Kind.sheet) ?? .unreadable
+      case .diagram:
+        // A large file is read off the main thread.
+        return await Task.detached(priority: .userInitiated) {
+          do {
+            return Shown.Kind.diagram(try Diagram.parse(data))
+          } catch Diagram.Failure.tooLarge {
+            return .tooLarge
+          } catch {
+            return .unreadable
+          }
+        }.value
       }
     }
     if content.isCanvasDocument {
@@ -647,7 +661,7 @@ struct ArtifactViewer: View {
   /// A page that sets no ground of its own expects white; a type's viewer lies on the page gray.
   private var ground: Color {
     switch model.shown?.kind {
-    case .page: Palette.paper
+    case .page, .diagram: Palette.paper
     case .document, .slides, .sheet: Palette.desk
     default: Palette.artifactView
     }
@@ -752,6 +766,14 @@ struct ArtifactViewer: View {
         SheetArtifactView(
           workbook: workbook, top: topRoom,
           rotated: supportsRotationButton && !model.inTrash ? isLandscape : nil)
+      case .diagram(let diagram):
+        DiagramArtifactViewer(diagram: diagram, top: safe.top + topRoom, safe: safe)
+      case .tooLarge:
+        ContentUnavailableView {
+          Label("Too large to show here", image: .alert)
+        } description: {
+          Text("Open it on your computer.")
+        }
       case .unknownType:
         ContentUnavailableView {
           Label("This Kettu can't show it yet", image: .alert)
@@ -802,6 +824,8 @@ struct ArtifactViewer: View {
                 Text("v\(earlier) of \(head) · \(placeName)")
               } else if case .slides(let deck) = shown.kind {
                 Text("\(deck.slides.count) slides · \(placeName)")
+              } else if case .diagram(let diagram) = shown.kind, diagram.pages.count > 1 {
+                Text("\(diagram.pages.count) pages · \(placeName)")
               } else if case .sheet(let workbook) = shown.kind {
                 Text("^[\(workbook.sheets.count) sheet](inflect: true) · \(placeName)")
               } else {
@@ -995,6 +1019,9 @@ struct ArtifactViewer: View {
   @ViewBuilder private func exports(_ summary: ArtifactSummary) -> some View {
     let version = model.shown?.version ?? summary.version
     switch summary.kind {
+    // Its pictures are exported on the computer.
+    case .diagram:
+      EmptyView()
     case .document:
       exportRow(
         ArtifactConversion(

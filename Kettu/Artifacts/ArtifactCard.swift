@@ -135,7 +135,7 @@ struct ArtifactCardPanel: View {
           ArtifactThumbnail(host: host, artifact: artifact, ground: .clear, placeholder: .board)
             .frame(width: width - 8, height: (width - 8) * 10 / 16)
             .padding(.top, 10)
-        case .slides, .sheet:
+        case .slides, .sheet, .diagram:
           sheet(width: min(148, width - 10), height: 92).padding(.top, 24)
         case .web, .document:
           sheet(width: 104, height: 120).padding(.top, 16)
@@ -262,7 +262,31 @@ struct ArtifactSketch: View {
         }
       }
       .padding(7)
+    case .diagram:
+      VStack(spacing: 0) {
+        node(30, tint)
+        stem(6)
+        line.frame(width: 44, height: 1)
+        HStack(spacing: 42) {
+          stem(5)
+          stem(5)
+        }
+        HStack(spacing: 14) {
+          node(30)
+          node(30)
+        }
+      }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .padding(5)
     }
+  }
+
+  private func node(_ width: CGFloat, _ color: Color? = nil) -> some View {
+    RoundedRectangle(cornerRadius: 2.5).fill(color?.opacity(0.75) ?? line).frame(width: width, height: 11)
+  }
+
+  private func stem(_ height: CGFloat) -> some View {
+    line.frame(width: 1, height: height)
   }
 }
 
@@ -321,6 +345,13 @@ struct ArtifactSheetLoading: View {
                 bar(.line)
                 bar(.line)
               }
+            }
+          case .diagram:
+            bar(.block(14)).padding(.horizontal, 28)
+            bar(.short).padding(.horizontal, 36)
+            HStack(spacing: 8) {
+              bar(.block(14))
+              bar(.block(14))
             }
           }
         }

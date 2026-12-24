@@ -126,6 +126,8 @@ struct ArtifactMenuItems: View {
   @ViewBuilder private var exports: some View {
     let version = version ?? artifact.version
     switch artifact.kind {
+    case .diagram:
+      EmptyView()
     case .document:
       exportLink(.word, version: version, text: Text("Export as Word…"))
       exportLink(.markdown, version: version, text: Text("Export as Markdown…"))

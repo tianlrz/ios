@@ -189,7 +189,8 @@ private func json(_ text: String) throws -> JSONValue {
     #expect(!content([]).isUnknown)
     #expect(!content(["slides.json"], type: ArtifactTypeInfo(name: "slides", format: 1)).isUnknown)
     #expect(content(["slides.json"], type: ArtifactTypeInfo(name: "slides", format: 2)).isUnknown)
-    #expect(content(["diagram.json"], type: ArtifactTypeInfo(name: "diagram", format: 1)).isUnknown)
+    #expect(!content(["diagram.json"], type: ArtifactTypeInfo(name: "diagram", format: 1)).isUnknown)
+    #expect(content(["diagram.json"], type: ArtifactTypeInfo(name: "diagram", format: 2)).isUnknown)
   }
 }
 

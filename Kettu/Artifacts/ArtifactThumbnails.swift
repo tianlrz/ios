@@ -284,6 +284,8 @@ struct TypedPreview {
     case slides(SlideDeck)
     case document([DocumentBlock])
     case sheet(Workbook)
+    /// Its first page.
+    case diagram(DiagramDrawing)
   }
 
   let content: Content
@@ -317,6 +319,12 @@ struct TypedPreview {
       let workbook = await Task.detached(priority: .userInitiated) { try? Workbook.parse(data) }.value
       guard let workbook, !workbook.sheets.isEmpty else { return nil }
       return TypedPreview(content: .sheet(workbook), version: version, files: files)
+    case .diagram:
+      let drawing = await Task.detached(priority: .userInitiated) {
+        (try? Diagram.parse(data))?.pages.first.map(DiagramDrawing.init)
+      }.value
+      guard let drawing, !drawing.bounds.isEmpty else { return nil }
+      return TypedPreview(content: .diagram(drawing), version: version, files: files)
     }
   }
 }
@@ -356,8 +364,31 @@ struct TypedThumbnail: View {
       case .sheet(let workbook):
         SheetMiniPreview(workbook: workbook)
           .frame(maxWidth: .infinity, maxHeight: .infinity)
+      case .diagram(let drawing):
+        DiagramThumbnail(drawing: drawing)
       }
     }
     .allowsHitTesting(false)
+  }
+}
+
+/// A diagram's first page, whole, fitted to the card.
+private struct DiagramThumbnail: View {
+  let drawing: DiagramDrawing
+  @Environment(\.colorScheme) private var colorScheme
+
+  var body: some View {
+    let style = DiagramStyle(dark: colorScheme == .dark)
+    Canvas { context, size in
+      let bounds = drawing.bounds.insetBy(dx: -16, dy: -16)
+      let scale = min(size.width / bounds.width, size.height / bounds.height, 1)
+      context.withCGContext { cg in
+        cg.translateBy(x: size.width / 2, y: size.height / 2)
+        cg.scaleBy(x: scale, y: scale)
+        cg.translateBy(x: -bounds.midX, y: -bounds.midY)
+        DiagramPainter(drawing: drawing, style: style).draw(in: cg, clip: bounds)
+      }
+    }
+    .background(Color(uiColor: style.ground))
   }
 }

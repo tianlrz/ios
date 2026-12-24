@@ -304,7 +304,7 @@ struct ArtifactsView: View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
         kindChip(nil)
-        ForEach([ArtifactKind.web, .canvas, .document, .slides, .sheet], id: \.self) { kindChip($0) }
+        ForEach([ArtifactKind.web, .canvas, .document, .slides, .sheet, .diagram], id: \.self) { kindChip($0) }
       }
       .padding(.horizontal, 16)
     }
@@ -871,7 +871,7 @@ private struct ArtifactsEmpty: View {
       DeskNote(Text("Reports, decks, pages and canvases your agents make show here, from every project."))
       DeskHeader(Text("Ask an agent for one"))
       DeskCard {
-        ForEach([ArtifactKind.web, .canvas, .document, .slides, .sheet], id: \.self) { kind in
+        ForEach([ArtifactKind.web, .canvas, .document, .slides, .sheet, .diagram], id: \.self) { kind in
           Button {
             app.startNewSession(NewSessionTarget(draft: draft(kind)))
           } label: {
@@ -890,6 +890,7 @@ private struct ArtifactsEmpty: View {
     case .document: "A write-up, spec or notes, exports to Word"
     case .slides: "A deck to present, exports to PowerPoint"
     case .sheet: "A spreadsheet with formulas, exports to Excel"
+    case .diagram: "A flow or a structure, with swimlanes"
     case .web: "A web page you can open and share"
     case .canvas: "Screens and flows side by side"
     }
@@ -901,6 +902,7 @@ private struct ArtifactsEmpty: View {
     case .document: String(localized: "Make a document artifact: ")
     case .slides: String(localized: "Make a slide deck artifact: ")
     case .sheet: String(localized: "Make a spreadsheet artifact: ")
+    case .diagram: String(localized: "Make a diagram artifact: ")
     case .web: String(localized: "Make a web page artifact: ")
     case .canvas: String(localized: "Make a canvas artifact: ")
     }

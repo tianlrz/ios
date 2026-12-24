@@ -2,8 +2,8 @@ import Foundation
 
 /// The types Kettu shows with a viewer of its own: an artifact made from one holds only its
 /// content, in the file the type names, with its pictures beside it.
-public enum ArtifactTypeName: String, Sendable {
-  case document, slides, sheet
+public enum ArtifactTypeName: String, CaseIterable, Sendable {
+  case document, slides, sheet, diagram
 
   /// The newest format of each type's content this app can show.
   public var format: Int { 1 }
@@ -14,6 +14,7 @@ public enum ArtifactTypeName: String, Sendable {
     case .document: "document.md"
     case .slides: "slides.json"
     case .sheet: "workbook.json"
+    case .diagram: "diagram.json"
     }
   }
 }

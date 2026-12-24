@@ -582,7 +582,8 @@ struct InboxDetailPage: View {
                 .font(Typography.scaled(15, .medium, relativeTo: .subheadline))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
-              let meta = [artifact.kind, artifact.version.map { "v\($0)" }].compactMap { $0 }.joined(separator: " · ")
+              let kind = artifact.kind == "diagram" ? ArtifactKind.diagram.shortName : artifact.kind
+              let meta = [kind, artifact.version.map { "v\($0)" }].compactMap { $0 }.joined(separator: " · ")
               Text(verbatim: meta.isEmpty ? String(localized: "Artifact") : meta)
                 .font(Typography.scaled(12.5, relativeTo: .caption))
                 .foregroundStyle(Palette.ink3)

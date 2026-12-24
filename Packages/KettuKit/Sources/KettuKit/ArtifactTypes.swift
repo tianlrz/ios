@@ -70,6 +70,7 @@ public struct ArtifactSummary: Codable, Hashable, Sendable, Identifiable {
     case "document": .document
     case "slides": .slides
     case "sheet": .sheet
+    case "diagram": .diagram
     default: canvas || pages >= 2 ? .canvas : .web
     }
   }
@@ -77,7 +78,7 @@ public struct ArtifactSummary: Codable, Hashable, Sendable, Identifiable {
 
 /// An artifact's kind, as the desktop names them.
 public enum ArtifactKind: String, Hashable, Sendable, CaseIterable {
-  case web, canvas, document, slides, sheet
+  case web, canvas, document, slides, sheet, diagram
 }
 
 /// A session using an artifact now: its running turn read it, or changed it.
