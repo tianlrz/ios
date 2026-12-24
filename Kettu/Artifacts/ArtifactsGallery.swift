@@ -95,8 +95,7 @@
       var entry: String {
         canvas
           ? ArtifactPaths.canvas
-          : type == "document"
-            ? "document.md" : type == "slides" ? "slides.json" : type == "sheet" ? "workbook.json" : "index.html"
+          : type.flatMap(ArtifactTypeName.init)?.entry ?? "index.html"
       }
 
       func summary(now: Double) -> JSONValue {
@@ -140,6 +139,9 @@
           Item(
             id: "art_grid", title: "Grid screens", project: web, session: .grid, version: 3, ago: 0.5, canvas: true,
             pages: 3, editing: true, files: Pages.canvas),
+          Item(
+            id: "art_refunds", title: "Refund flow", project: tracker, session: .report, version: 2, ago: 4,
+            type: "diagram", files: ["diagram.json": Pages.refunds]),
           Item(
             id: "art_report", title: "Week 45 report", project: tracker, session: .report, version: 7, ago: 23,
             share: (.code, "7KQ2"), files: ["index.html": Pages.report]),
@@ -215,10 +217,11 @@
         switch method {
         case "artifacts.list":
           let deleted = params["deleted"]?.boolValue == true
-          return .array(items.filter { ($0.deleted != nil) == deleted }.map { $0.summary(now: now) })
+          return .array(
+            items.filter { ($0.deleted != nil) == deleted }.map { Self.typed($0.summary(now: now), for: params) })
         case "artifacts.read":
           let item = try item(params)
-          return item.content(version: params["version"]?.intValue ?? item.version)
+          return Self.typed(item.content(version: params["version"]?.intValue ?? item.version), for: params)
         case "artifacts.file":
           let item = try item(params)
           let path = params["path"]?.stringValue ?? ""
@@ -282,6 +285,16 @@
           if let answer = base[method] { return answer }
           throw HostRequestError(code: "unknown_method", message: method)
         }
+      }
+
+      /// As a computer answers a device: a type it did not name in `types` comes as none.
+      private static func typed(_ answer: JSONValue, for params: JSONValue) -> JSONValue {
+        guard case .object(var object) = answer else { return answer }
+        let name = object["type"]?.stringValue ?? object["type"]?["name"]?.stringValue
+        var known: [JSONValue] = ["document", "slides", "sheet"]
+        if case .array(let types)? = params["types"] { known = types }
+        if let name, !known.contains(.string(name)) { object["type"] = .null }
+        return .object(object)
       }
 
       /// The canvas being drawn on says who draws which frame; the others say who reads them.
@@ -390,6 +403,37 @@
     // MARK: Contents
 
     nonisolated private enum Pages {
+      static let refunds = #"""
+        {"title":"Refund flow","pages":[
+        {"id":"refund","name":"A refund","direction":"right","nodes":[
+        {"id":"customer","shape":"lane","text":"Customer","x":0,"y":0,"w":980,"h":140},
+        {"id":"support","shape":"lane","text":"Support","x":0,"y":140,"w":980,"h":180},
+        {"id":"billing","shape":"lane","text":"Billing","x":0,"y":320,"w":980,"h":170},
+        {"id":"ask","shape":"start-end","text":"Asks for a refund","lane":"customer","x":60,"y":48,"w":148,"h":44},
+        {"id":"done","shape":"start-end","text":"Money arrives","lane":"customer","color":"green","x":808,"y":48,"w":140,"h":44},
+        {"id":"check","shape":"decision","text":"Within 30 days?","lane":"support","x":260,"y":188,"w":168,"h":92},
+        {"id":"no","shape":"step","text":"Explain the policy and offer credit","lane":"support","color":"red","x":520,"y":208,"w":188,"h":52},
+        {"id":"pay","shape":"step","text":"Pay back to the card","lane":"billing","color":"blue","x":520,"y":380,"w":188,"h":52},
+        {"id":"ledger","shape":"data","text":"Ledger","lane":"billing","color":"violet","x":800,"y":372,"w":132,"h":68},
+        {"id":"why","shape":"note","text":"Yearly plans are refunded for the months not used.","color":"amber","x":60,"y":360,"w":200,"h":76}],
+        "edges":[
+        {"from":"ask","to":"check"},
+        {"from":"check","to":"no","text":"no","color":"red"},
+        {"from":"check","to":"pay","text":"yes","color":"green"},
+        {"from":"pay","to":"ledger","dashed":true},
+        {"from":"pay","to":"done"}]},
+        {"id":"parts","name":"Where it lives","direction":"down","nodes":[
+        {"id":"title","shape":"text","text":"Parts a refund touches","x":0,"y":0,"w":220,"h":26},
+        {"id":"app","text":"Phone app","color":"blue","x":60,"y":60,"w":148,"h":52},
+        {"id":"web","text":"Web app","color":"blue","x":260,"y":60,"w":148,"h":52},
+        {"id":"api","text":"Billing API","x":160,"y":180,"w":148,"h":52},
+        {"id":"db","shape":"data","text":"Orders","color":"gray","x":168,"y":300,"w":132,"h":68}],
+        "edges":[
+        {"from":"app","to":"api","route":"curve"},
+        {"from":"web","to":"api","route":"curve"},
+        {"from":"api","to":"db","arrow":"both","text":"reads and writes"}]}]}
+        """#
+
       static let budget = #"""
         {"sheets":[{"name":"2026","columns":{"A":150,"B":90,"C":90,"D":100},"cells":{
         "A1":{"f":"SUM(D2:D4)","v":714},"B1":"Per month","C1":"Months","D1":"Year",
