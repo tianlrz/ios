@@ -10184,6 +10184,16 @@
         }
       }
     },
+    "Run times are in this device’s time.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行时间按本机时区显示。"
+          }
+        }
+      }
+    },
     "Runs once after %@.": {
       "localizations": {
         "zh-Hans": {
@@ -34878,6 +34888,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 %@ 中，仅你自己"
+          }
+        }
+      }
+    },
+    "In %@.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按%@。"
           }
         }
       }

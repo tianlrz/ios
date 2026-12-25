@@ -495,10 +495,13 @@ public struct RoutineList: Codable, Hashable, Sendable {
 
   public var routines: [Routine]
   public var problem: Problem?
+  /// The computer's IANA time zone, for schedules that name none; older computers send none.
+  public var timeZone: String?
 
-  public init(routines: [Routine], problem: Problem?) {
+  public init(routines: [Routine], problem: Problem?, timeZone: String? = nil) {
     self.routines = routines
     self.problem = problem
+    self.timeZone = timeZone
   }
 }
 

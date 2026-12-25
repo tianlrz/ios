@@ -111,6 +111,7 @@ struct RoutineChangeCard: View {
 struct RoutineChangeDock: View {
   let entry: RoutineChangeEntry
   let host: HostModel
+  @Environment(AppModel.self) private var app
   @State private var promptExpanded = false
 
   private enum Field: Hashable {
@@ -290,7 +291,7 @@ struct RoutineChangeDock: View {
     case .enabled:
       return routine.enabled ? String(localized: "On") : String(localized: "Off")
     case .schedule:
-      return RoutineFormat.words(routine.schedule)
+      return RoutineFormat.words(routine.schedule, hostZone: app.requests.routines.timeZone(host.id))
     case .project:
       return routine.projectPath.map(host.projectName) ?? String(localized: "No project")
     case .agent:

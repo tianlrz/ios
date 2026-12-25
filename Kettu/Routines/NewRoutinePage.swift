@@ -39,9 +39,11 @@ struct NewRoutinePage: View {
     ).flatMap(app.host)
   }
 
+  private var hostZone: String? { host.flatMap { app.requests.routines.timeZone($0.id) } }
+
   private var canCreate: Bool {
     host?.state.isConnected == true && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      && schedule.problem(now: Date.now.timeIntervalSince1970 * 1000) == nil
+      && schedule.problem(now: Date.now.timeIntervalSince1970 * 1000, timeZone: schedule.zone(host: hostZone)) == nil
   }
 
   var body: some View {
@@ -101,13 +103,13 @@ struct NewRoutinePage: View {
         }
       }
       Section {
-        ScheduleEditor(schedule: $schedule)
+        ScheduleEditor(schedule: $schedule, hostZone: hostZone)
           .formRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 0, trailing: 12))
       } header: {
         Text("When")
       } footer: {
         FormFootnoteMark {
-          ScheduleNote(schedule: schedule, hostName: host?.displayName)
+          ScheduleNote(schedule: schedule, hostName: host?.displayName, hostZone: hostZone)
         }
       }
       Section {
@@ -141,6 +143,12 @@ struct NewRoutinePage: View {
     .onAppear(perform: syncHost)
     .onChange(of: host?.id) { syncHost() }
     .onChange(of: host?.state.isConnected) { syncHost() }
+    // The computer's time zone comes with its routines.
+    .task(id: host?.state.isConnected == true ? host?.id : nil) {
+      if let host, host.state.isConnected, app.requests.routines.lists[host.id]?.routines == nil {
+        await app.requests.routines.load(host)
+      }
+    }
     .alert("Something went wrong", isPresented: Binding(get: { failure != nil }, set: { _ in failure = nil })) {
       Button("OK", role: .cancel) {}
     } message: {
@@ -193,7 +201,7 @@ struct NewRoutinePage: View {
     var draft = draft
     draft.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
     draft.prompt = prompt
-    draft.schedule = schedule
+    draft.schedule = schedule.stamped(hostZone)
     Task {
       defer { creating = false }
       do {

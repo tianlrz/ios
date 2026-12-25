@@ -173,7 +173,10 @@ struct RoutinePage: View {
 
   /// A one-time routine whose time has gone cannot be turned on again.
   private func spent(_ routine: Routine) -> Bool {
-    routine.state == .done && routine.schedule.nextRuns(after: Date.now.timeIntervalSince1970 * 1000).isEmpty
+    routine.state == .done
+      && routine.schedule.nextRuns(
+        after: Date.now.timeIntervalSince1970 * 1000, timeZone: routine.schedule.zone(host: store.timeZone(host.id))
+      ).isEmpty
   }
 
   private func next(_ routine: Routine, now: Date) -> Text {
@@ -697,7 +700,9 @@ private struct RoutineRunsPage: View {
     // A catch-up reads as when it ran; the times it stands for were missed.
     guard let at = run.trigger == .catchUp ? run.startedAt ?? run.time : run.time else { return "" }
     if run.status == .skipped, run.count > 1,
-      let last = routine.schedule.nextRuns(after: at - 1, count: run.count).last?.at
+      let last = routine.schedule.nextRuns(
+        after: at - 1, count: run.count, timeZone: routine.schedule.zone(host: store.timeZone(host.id))
+      ).last?.at
     {
       return "\(RoutineFormat.day(at)) – \(RoutineFormat.day(last))"
     }
@@ -729,30 +734,34 @@ struct SchedulePage: View {
     _schedule = State(initialValue: routine.schedule)
   }
 
+  private var problem: ScheduleProblem? {
+    schedule.problem(
+      now: Date.now.timeIntervalSince1970 * 1000, timeZone: schedule.zone(host: store.timeZone(host.id)))
+  }
+
   var body: some View {
     Form {
       Section {
-        ScheduleEditor(schedule: $schedule)
+        ScheduleEditor(schedule: $schedule, hostZone: store.timeZone(host.id))
           .disabled(!host.state.isConnected)
           .formRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 0, trailing: 12))
       } footer: {
         FormFootnoteMark {
           ScheduleNote(
-            schedule: schedule, hostName: host.displayName,
+            schedule: schedule, hostName: host.displayName, hostZone: store.timeZone(host.id),
             more: routine.enabled ? nil : String(localized: "It is off, so nothing runs."))
           if let saved = store.routine(host.id, routine.id)?.schedule, saved != schedule,
-            schedule.problem(now: Date.now.timeIntervalSince1970 * 1000) != nil
+            problem != nil
           {
-            Text("Not saved. The routine still runs on its last valid schedule: \(RoutineFormat.words(saved))")
+            let words = RoutineFormat.words(saved, hostZone: store.timeZone(host.id))
+            Text("Not saved. The routine still runs on its last valid schedule: \(words)")
           }
         }
       }
     }
     .formPage(Text("Schedule"))
     .onChange(of: schedule) {
-      guard schedule != routine.schedule, schedule.problem(now: Date.now.timeIntervalSince1970 * 1000) == nil else {
-        return
-      }
+      guard schedule != routine.schedule, problem == nil else { return }
       store.update(host, routine.id, [.schedule(schedule)])
     }
   }

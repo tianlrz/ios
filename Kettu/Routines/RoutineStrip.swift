@@ -314,13 +314,13 @@ extension RoutineFormat {
       return every % 60 == 0
         ? every == 60 ? String(localized: "every hour") : String(localized: "every \(every / 60) hours")
         : String(localized: "every \(every) minutes")
-    case .weekly(let days, _):
+    case .weekly(let days, _, _):
       let days = Set(days).sorted()
       if days.count == 7 { return String(localized: "every day") }
       if days == [1, 2, 3, 4, 5] { return String(localized: "weekdays") }
       if days.count == 1 { return String(localized: "every week") }
       return days.map { Calendar.current.shortStandaloneWeekdaySymbols[$0] }.formatted(.list(type: .and, width: .short))
-    case .cron(let expression): return String(localized: "cron \(expression)")
+    case .cron(let expression, _): return String(localized: "cron \(expression)")
     case .unknown: return ""
     }
   }

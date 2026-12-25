@@ -5,21 +5,11 @@ import SwiftUI
 /// kind needs, and the runs it would make. A change that is not valid is said under the card by
 /// `ScheduleNote`, not saved.
 struct ScheduleEditor: View {
-  enum Kind: CaseIterable, Hashable {
-    case once, daily, weekly, every, cron
-
-    var name: LocalizedStringKey {
-      switch self {
-      case .once: "Once"
-      case .daily: "Daily"
-      case .weekly: "Weekly"
-      case .every: "Every…"
-      case .cron: "Cron"
-      }
-    }
-  }
-
   @Binding var schedule: Schedule
+  /// The zone of the computer the routine runs on, when it says.
+  let hostZone: String?
+  /// The schedule's zone from before it became an Every schedule, which has none.
+  @State private var civilZone: String?
   @State private var cronText = ""
   @FocusState private var cronFocused: Bool
 
@@ -27,12 +17,15 @@ struct ScheduleEditor: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Segmented(selection: kindBinding, options: Kind.allCases) { Text($0.name) }
+      Segmented(selection: kindBinding, options: ScheduleKind.allCases) { Text(Self.name($0)) }
         .accessibilityLabel("Kind")
       fields
       TimelineView(.periodic(from: .now, by: 60)) { context in
         let now = context.date.timeIntervalSince1970 * 1000
-        let runs = schedule.problem(now: now) == nil ? schedule.nextRuns(after: now, count: 3) : []
+        let zone = schedule.zone(host: hostZone)
+        let runs =
+          schedule.problem(now: now, timeZone: zone) == nil
+          ? schedule.nextRuns(after: now, count: 3, timeZone: zone) : []
         if runs.isEmpty {
           Color.clear.frame(height: 12)
         } else {
@@ -45,6 +38,19 @@ struct ScheduleEditor: View {
         }
       }
     }
+    .onChange(of: schedule.timeZone, initial: true) { _, zone in
+      if let zone { civilZone = zone }
+    }
+  }
+
+  private static func name(_ kind: ScheduleKind) -> LocalizedStringKey {
+    switch kind {
+    case .once: "Once"
+    case .daily: "Daily"
+    case .weekly: "Weekly"
+    case .every: "Every…"
+    case .cron: "Cron"
+    }
   }
 
   private var isOnce: Bool {
@@ -53,14 +59,18 @@ struct ScheduleEditor: View {
 
   @ViewBuilder private var fields: some View {
     switch schedule {
-    case .once(let at):
+    case .once(let at, let zone):
       SchedRow(icon: .calendar, title: Text("Date and time")) {
+        let now = Schedule.pickerDate(Date.now.timeIntervalSince1970 * 1000, in: schedule.zone(host: hostZone))
         DatePicker(
           "Date and time",
-          selection: Binding(get: { Self.date(fromOnce: at) }, set: { schedule = .once(at: Self.once($0)) }),
-          in: Date.now...
+          selection: Binding(
+            get: { Schedule.pickerDate(once: at) ?? now },
+            set: { schedule = .once(at: Schedule.once(picked: $0), timeZone: zone) }),
+          in: now...
         )
         .labelsHidden()
+        .wallClock()
       }
       .padding(.top, 4)
     case .every(let minutes, let from):
@@ -88,18 +98,20 @@ struct ScheduleEditor: View {
         .labelsHidden()
       }
       .overlay(alignment: .top) { SchedHairline() }
-    case .weekly(let days, let time):
+    case .weekly(let days, let time, let zone):
       if !isDaily {
-        weekdays(days, time).padding(.top, 12)
+        weekdays(days, time, zone).padding(.top, 12)
       }
       SchedRow(icon: .clock, title: Text("Time")) {
         DatePicker(
           "Time",
           selection: Binding(
-            get: { Self.date(fromClock: time) }, set: { schedule = .weekly(days: days, time: Self.clock($0)) }),
+            get: { Schedule.pickerDate(clock: time) ?? .now },
+            set: { schedule = .weekly(days: days, time: Schedule.clock(picked: $0), timeZone: zone) }),
           displayedComponents: .hourAndMinute
         )
         .labelsHidden()
+        .wallClock()
       }
       .padding(.top, 4)
     case .cron:
@@ -110,7 +122,7 @@ struct ScheduleEditor: View {
           .autocorrectionDisabled()
           .focused($cronFocused)
           .submitLabel(.done)
-          .onSubmit { schedule = .cron(expression: cronText) }
+          .onSubmit { setCron(cronText) }
           .padding(.horizontal, 11)
           .frame(minHeight: 40)
           .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -122,9 +134,9 @@ struct ScheduleEditor: View {
       }
       .padding(.top, 12)
       .padding(.bottom, 2)
-      .onAppear { if case .cron(let expression) = schedule { cronText = expression } }
-      .onChange(of: cronText) { _, next in schedule = .cron(expression: next) }
-      .onChange(of: cronFocused) { if !cronFocused { schedule = .cron(expression: cronText) } }
+      .onAppear { if case .cron(let expression, _) = schedule { cronText = expression } }
+      .onChange(of: cronText) { _, next in setCron(next) }
+      .onChange(of: cronFocused) { if !cronFocused { setCron(cronText) } }
     case .unknown:
       Text("This schedule's kind is newer than the app.")
         .font(Typography.scaled(14, relativeTo: .subheadline))
@@ -133,11 +145,15 @@ struct ScheduleEditor: View {
     }
   }
 
-  private var isDaily: Bool {
-    if case .weekly(let days, _) = schedule { Set(days).count == 7 } else { false }
+  private func setCron(_ expression: String) {
+    schedule = .cron(expression: expression, timeZone: schedule.timeZone)
   }
 
-  private var kindBinding: Binding<Kind> {
+  private var isDaily: Bool {
+    if case .weekly(let days, _, _) = schedule { Set(days).count == 7 } else { false }
+  }
+
+  private var kindBinding: Binding<ScheduleKind> {
     Binding(
       get: {
         switch schedule {
@@ -147,30 +163,7 @@ struct ScheduleEditor: View {
         case .cron, .unknown: .cron
         }
       },
-      set: { schedule = Self.convert(schedule, to: $0) })
-  }
-
-  /// The schedule as another kind, keeping what carries over: the time, the days.
-  static func convert(_ schedule: Schedule, to kind: Kind) -> Schedule {
-    var time = "09:00"
-    var days = [1, 2, 3, 4, 5]
-    if case .weekly(let oldDays, let oldTime) = schedule {
-      time = oldTime
-      if Set(oldDays).count < 7 { days = oldDays }
-    }
-    let nextHour =
-      Calendar.current.nextDate(
-        after: .now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? .now
-    switch kind {
-    case .once: return .once(at: once(nextHour))
-    case .every: return .every(minutes: 60, from: (nextHour.timeIntervalSince1970 * 1000).rounded())
-    case .daily: return .weekly(days: Array(0...6), time: time)
-    case .weekly: return .weekly(days: days, time: time)
-    case .cron:
-      let parts = time.split(separator: ":").compactMap { Int($0) }
-      let list = days.sorted().map(String.init).joined(separator: ",")
-      return .cron(expression: "\(parts.last ?? 0) \(parts.first ?? 9) * * \(list)")
-    }
+      set: { schedule = schedule.converted(to: $0, remembered: civilZone, host: hostZone) })
   }
 
   /// The routine's own length too, when it is not one of the usual ones.
@@ -179,7 +172,7 @@ struct ScheduleEditor: View {
   }
 
   /// A key per weekday (`.wday`), in the locale's order: tinted with a blue ring when chosen.
-  private func weekdays(_ days: [Int], _ time: String) -> some View {
+  private func weekdays(_ days: [Int], _ time: String, _ zone: String?) -> some View {
     let calendar = Calendar.current
     let order = (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 }
     return HStack(spacing: 0) {
@@ -190,7 +183,7 @@ struct ScheduleEditor: View {
         Button {
           var next = Set(days)
           if on { next.remove(day) } else { next.insert(day) }
-          schedule = .weekly(days: next.sorted(), time: time)
+          schedule = .weekly(days: next.sorted(), time: time, timeZone: zone)
           UISelectionFeedbackGenerator().selectionChanged()
         } label: {
           Text(calendar.shortStandaloneWeekdaySymbols[day])
@@ -209,32 +202,14 @@ struct ScheduleEditor: View {
       }
     }
   }
+}
 
-  // MARK: Local times as the schedule writes them
-
-  static func date(fromClock time: String) -> Date {
-    let parts = time.split(separator: ":").compactMap { Int($0) }
-    guard parts.count == 2 else { return .now }
-    return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: .now) ?? .now
-  }
-
-  static func clock(_ date: Date) -> String {
-    let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-    return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-  }
-
-  static func date(fromOnce at: String) -> Date {
-    let parts = at.split(whereSeparator: { $0 == "-" || $0 == "T" || $0 == ":" }).compactMap { Int($0) }
-    guard parts.count == 5 else { return .now }
-    return Calendar.current.date(
-      from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: parts[3], minute: parts[4])) ?? .now
-  }
-
-  static func once(_ date: Date) -> String {
-    let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-    return String(
-      format: "%04d-%02d-%02dT%02d:%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0, parts.hour ?? 0,
-      parts.minute ?? 0)
+extension View {
+  /// A picker that edits a wall clock: see `Schedule.pickerDate`.
+  fileprivate func wallClock() -> some View {
+    var calendar = Calendar.current
+    calendar.timeZone = .gmt
+    return environment(\.calendar, calendar).environment(\.timeZone, .gmt)
   }
 }
 
@@ -309,17 +284,38 @@ struct ScheduleNote: View {
   let schedule: Schedule
   /// The host the routine runs on, whose time zone the sentence names.
   var hostName: String?
+  /// That host's zone, when it says.
+  var hostZone: String?
   /// What follows the time zone, such as what happens to a run missed while the computer sleeps.
   var more: String?
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 60)) { context in
-      if let problem = schedule.problem(now: context.date.timeIntervalSince1970 * 1000) {
+      let zone = schedule.zone(host: hostZone)
+      // Whether the schedule's clock is not this device's, so the sentence has to tell them apart.
+      // Half a year on too, for zones whose clocks only agree until one of them changes.
+      let elsewhere = [0, 182].contains { days in
+        let at = context.date.addingTimeInterval(Double(days) * 86_400)
+        return zone.secondsFromGMT(for: at) != TimeZone.current.secondsFromGMT(for: at)
+      }
+      if let problem = schedule.problem(now: context.date.timeIntervalSince1970 * 1000, timeZone: zone) {
         Text(RoutineFormat.problem(problem)).foregroundStyle(Palette.danger)
+        if elsewhere, let whose = whose(zone, elsewhere) { Text(verbatim: whose) }
       } else {
-        let zone = hostName.map { String(localized: "In \($0)’s time zone.") } ?? String(localized: "In local time.")
-        Text(verbatim: [zone, more].compactMap(\.self).joined(separator: " "))
+        let here = elsewhere ? String(localized: "Run times are in this device’s time.") : nil
+        Text(verbatim: [whose(zone, elsewhere), here, more].compactMap(\.self).joined(separator: " "))
       }
     }
+  }
+
+  /// Whose clock the schedule's fields are read on; an Every schedule has no fields that are.
+  private func whose(_ zone: TimeZone, _ elsewhere: Bool) -> String? {
+    if case .every = schedule {
+      if elsewhere { return nil }
+    } else if let own = schedule.timeZone, own != hostZone {
+      // A zone of the schedule's own, which the computer has since left.
+      return String(localized: "In \(zone.localizedName(for: .generic, locale: .current) ?? own).")
+    }
+    return hostName.map { String(localized: "In \($0)’s time zone.") } ?? String(localized: "In local time.")
   }
 }

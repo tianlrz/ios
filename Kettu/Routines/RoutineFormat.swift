@@ -114,10 +114,12 @@ enum RoutineFormat {
 
   /// A schedule in words. `short` leaves out what a row has no room for: when an Every
   /// schedule is counted from, and a Once schedule's date.
-  static func words(_ schedule: Schedule, short: Bool = false) -> String {
+  static func words(_ schedule: Schedule, short: Bool = false, hostZone: String? = nil) -> String {
     switch schedule {
-    case .once(let at):
-      guard !short, at.count == 16, let instant = schedule.nextRuns(after: 0).first?.at else {
+    case .once(let at, _):
+      guard !short, at.count == 16,
+        let instant = schedule.nextRuns(after: 0, timeZone: schedule.zone(host: hostZone)).first?.at
+      else {
         return String(localized: "Once")
       }
       return String(localized: "\(day(instant)) at \(clock(instant)), once")
@@ -126,7 +128,7 @@ enum RoutineFormat {
         minutes % 60 == 0
         ? String(localized: "Every \(minutes / 60) hours") : String(localized: "Every \(minutes) minutes")
       return short ? every : String(localized: "\(every), counted from \(clock(from))")
-    case .weekly(let days, let time):
+    case .weekly(let days, let time, _):
       let clock = clockText(time)
       let sorted = days.sorted()
       if sorted.count == 7 { return String(localized: "Every day at \(clock)") }
@@ -134,7 +136,7 @@ enum RoutineFormat {
       if sorted.count == 1, let day = sorted.first { return weekly(day, clock) }
       let names = sorted.map { Calendar.current.shortStandaloneWeekdaySymbols[$0] }
       return String(localized: "\(names.formatted(.list(type: .and, width: .short))) at \(clock)")
-    case .cron(let expression):
+    case .cron(let expression, _):
       return String(localized: "Cron \(expression.trimmingCharacters(in: .whitespaces))")
     case .unknown:
       return String(localized: "A schedule this app does not know")
@@ -156,11 +158,11 @@ enum RoutineFormat {
 
   /// "08:30" as the locale writes a time.
   static func clockText(_ time: String) -> String {
-    let parts = time.split(separator: ":").compactMap { Int($0) }
-    guard parts.count == 2,
-      let date = Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: .now)
-    else { return time }
-    return date.formatted(.dateTime.hour().minute())
+    // In GMT, where no clock change can move it.
+    guard let date = Schedule.pickerDate(clock: time) else { return time }
+    var style = Date.FormatStyle.dateTime.hour().minute()
+    style.timeZone = .gmt
+    return date.formatted(style)
   }
 
   static func problem(_ problem: ScheduleProblem) -> String {

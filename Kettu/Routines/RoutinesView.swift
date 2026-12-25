@@ -335,6 +335,7 @@ final class RoutinesStore {
   struct HostRoutines {
     var routines: [Routine]?
     var problem: RoutineList.Problem?
+    var timeZone: String?
     var readAt: Date?
     var error: String?
   }
@@ -374,6 +375,9 @@ final class RoutinesStore {
     }
   }
 
+  /// The computer's time zone as last read; nil from one that does not say.
+  func timeZone(_ hostId: String) -> String? { lists[hostId]?.timeZone }
+
   func routine(_ hostId: String, _ id: String) -> Routine? {
     lists[hostId]?.routines?.first { $0.id == id }
   }
@@ -381,7 +385,8 @@ final class RoutinesStore {
   func load(_ host: HostModel) async {
     do {
       let list = try await host.client.routines()
-      lists[host.id] = HostRoutines(routines: list.routines, problem: list.problem, readAt: .now)
+      lists[host.id] = HostRoutines(
+        routines: list.routines, problem: list.problem, timeZone: list.timeZone, readAt: .now)
     } catch {
       lists[host.id, default: HostRoutines()].error = error.localizedDescription
     }
@@ -437,6 +442,9 @@ final class RoutinesStore {
 
   /// Saves changes; what the host answers replaces the routine, and a failure is shown.
   func update(_ host: HostModel, _ id: String, _ changes: [RoutineChange]) {
+    let changes = changes.map { change -> RoutineChange in
+      if case .schedule(let schedule) = change { .schedule(schedule.stamped(timeZone(host.id))) } else { change }
+    }
     Task {
       do {
         put(host.id, try await host.client.updateRoutine(id, changes))
@@ -478,7 +486,8 @@ final class RoutinesStore {
       do {
         let draft = RoutineDraft(
           name: String(localized: "\(routine.name) copy"), prompt: routine.prompt, agentId: routine.agentId,
-          projectPath: routine.projectPath, options: routine.options, schedule: routine.schedule,
+          projectPath: routine.projectPath, options: routine.options,
+          schedule: routine.schedule.stamped(timeZone(host.id)),
           scope: routine.scope, timeLimitMinutes: routine.timeLimitMinutes)
         let copy = try await host.client.createRoutine(draft)
         put(host.id, try await host.client.updateRoutine(copy.id, [.enabled(false)]))

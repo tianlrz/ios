@@ -1,15 +1,16 @@
 import Foundation
 
 /// When a routine runs, in local time. Times are milliseconds since 1970, as the host sends them.
+/// A civil time is read in the schedule's `timeZone`, an IANA name, or else in the computer's.
 public enum Schedule: Hashable, Sendable {
   /// A local date and time, "YYYY-MM-DDTHH:mm".
-  case once(at: String)
+  case once(at: String, timeZone: String? = nil)
   /// Elapsed time, counted from an instant.
   case every(minutes: Int, from: Double)
   /// 0 is Sunday; the time is "HH:mm", local.
-  case weekly(days: [Int], time: String)
+  case weekly(days: [Int], time: String, timeZone: String? = nil)
   /// Five fields, local time.
-  case cron(expression: String)
+  case cron(expression: String, timeZone: String? = nil)
   /// A kind this version does not know; shown, never sent back.
   case unknown(kind: String)
 
@@ -25,37 +26,40 @@ public enum Schedule: Hashable, Sendable {
 }
 
 extension Schedule: Codable {
-  enum CodingKeys: String, CodingKey { case kind, at, minutes, from, days, time, expression }
+  enum CodingKeys: String, CodingKey { case kind, at, minutes, from, days, time, expression, timeZone }
 
   public init(from decoder: any Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     let kind = try c.decode(String.self, forKey: .kind)
+    let zone = try c.decodeIfPresent(String.self, forKey: .timeZone)
     switch kind {
-    case "once": self = .once(at: try c.decode(String.self, forKey: .at))
+    case "once": self = .once(at: try c.decode(String.self, forKey: .at), timeZone: zone)
     case "every":
       self = .every(minutes: try c.decode(Int.self, forKey: .minutes), from: try c.decode(Double.self, forKey: .from))
     case "weekly":
-      self = .weekly(days: try c.decode([Int].self, forKey: .days), time: try c.decode(String.self, forKey: .time))
-    case "cron": self = .cron(expression: try c.decode(String.self, forKey: .expression))
+      self = .weekly(
+        days: try c.decode([Int].self, forKey: .days), time: try c.decode(String.self, forKey: .time), timeZone: zone)
+    case "cron": self = .cron(expression: try c.decode(String.self, forKey: .expression), timeZone: zone)
     default: self = .unknown(kind: kind)
     }
   }
 
   public func encode(to encoder: any Encoder) throws {
     var c = encoder.container(keyedBy: CodingKeys.self)
+    try c.encodeIfPresent(timeZone, forKey: .timeZone)
     switch self {
-    case .once(let at):
+    case .once(let at, _):
       try c.encode("once", forKey: .kind)
       try c.encode(at, forKey: .at)
     case .every(let minutes, let from):
       try c.encode("every", forKey: .kind)
       try c.encode(minutes, forKey: .minutes)
       try c.encode(from, forKey: .from)
-    case .weekly(let days, let time):
+    case .weekly(let days, let time, _):
       try c.encode("weekly", forKey: .kind)
       try c.encode(days, forKey: .days)
       try c.encode(time, forKey: .time)
-    case .cron(let expression):
+    case .cron(let expression, _):
       try c.encode("cron", forKey: .kind)
       try c.encode(expression, forKey: .expression)
     case .unknown(let kind):
@@ -326,13 +330,15 @@ public struct Cron: Hashable, Sendable {
 // MARK: Next runs and validity
 
 extension Schedule {
-  /// The runs after `after`, in order, at most `count` and no later than `until`.
+  /// The runs after `after`, in order, at most `count` and no later than `until`. `timeZone` is
+  /// the computer's, for a schedule that names none.
   public func nextRuns(
     after: Double, count: Int = 1, until: Double = .infinity, timeZone: TimeZone = .current
   ) -> [ScheduledRun] {
     guard count > 0, after.isFinite, until > after else { return [] }
+    let timeZone = ownTimeZone ?? timeZone
     switch self {
-    case .once(let at):
+    case .once(let at, _):
       guard let time = onceCivil(at) else { return [] }
       let run = resolve(timeZone, time)
       return run.at > after && run.at <= until ? [run] : []
@@ -349,7 +355,7 @@ extension Schedule {
         runs.append(ScheduledRun(at: at, shift: nil))
       }
       return runs
-    case .weekly(let days, let time):
+    case .weekly(let days, let time, _):
       guard let clock = clockCivil(time), !days.isEmpty else { return [] }
       let wanted = Set(days)
       let start = localDay(timeZone, after)
@@ -364,7 +370,7 @@ extension Schedule {
         runs.append(run)
       }
       return runs
-    case .cron(let expression):
+    case .cron(let expression, _):
       guard let cron = try? Cron.parse(expression) else { return [] }
       let start = localDay(timeZone, after)
       let end = localDay(timeZone, min(until, after + Self.horizon))
@@ -394,8 +400,9 @@ extension Schedule {
 
   /// What is wrong with the schedule, or nil when it can be saved and run.
   public func problem(now: Double, timeZone: TimeZone = .current) -> ScheduleProblem? {
+    let timeZone = ownTimeZone ?? timeZone
     switch self {
-    case .once(let at):
+    case .once(let at, _):
       guard let time = onceCivil(at) else {
         return at.count > 11 && onceCivil(String(at.prefix(11)) + "00:00") != nil
           ? ScheduleProblem(reason: .format("use HH:mm"), field: .time)
@@ -412,14 +419,14 @@ extension Schedule {
       guard from.isFinite, from >= 0 else { return ScheduleProblem(reason: .format("a start time"), field: .every) }
       return nextRuns(after: now, until: now + Self.horizon, timeZone: timeZone).isEmpty
         ? ScheduleProblem(reason: .never, field: .every) : nil
-    case .weekly(let days, let time):
+    case .weekly(let days, let time, _):
       if days.isEmpty { return ScheduleProblem(reason: .empty, field: .days) }
       if Set(days).count != days.count { return ScheduleProblem(reason: .format("each day once"), field: .days) }
       if let bad = days.first(where: { !(0...6).contains($0) }) {
         return ScheduleProblem(reason: .range("\(bad)", min: 0, max: 6), field: .days)
       }
       return clockCivil(time) == nil ? ScheduleProblem(reason: .format("use HH:mm"), field: .time) : nil
-    case .cron(let expression):
+    case .cron(let expression, _):
       let cron: Cron
       do { cron = try Cron.parse(expression) } catch { return error }
       let runs = nextRuns(after: now, count: 200, until: now + Self.horizon, timeZone: timeZone)
@@ -431,5 +438,110 @@ extension Schedule {
     case .unknown:
       return ScheduleProblem(reason: .format("an unknown kind of schedule"), field: .expression)
     }
+  }
+}
+
+// MARK: Whose clock
+
+/// The kinds the editor offers; a weekly schedule on every day reads as daily.
+public enum ScheduleKind: CaseIterable, Hashable, Sendable {
+  case once, daily, weekly, every, cron
+}
+
+extension Schedule {
+  /// The zone written in the schedule; an Every schedule has none.
+  public var timeZone: String? {
+    switch self {
+    case .once(_, let zone), .weekly(_, _, let zone), .cron(_, let zone): zone
+    case .every, .unknown: nil
+    }
+  }
+
+  private var ownTimeZone: TimeZone? { timeZone.flatMap { TimeZone(identifier: $0) } }
+
+  private static func zone(named name: String?) -> TimeZone { name.flatMap { TimeZone(identifier: $0) } ?? .current }
+
+  /// The zone the schedule runs in: its own, else the computer's, else this device's for a
+  /// computer that does not say.
+  public func zone(host: String?) -> TimeZone {
+    ownTimeZone ?? Self.zone(named: host)
+  }
+
+  /// The schedule as it is saved: a civil one that names no zone takes the computer's, as the
+  /// desktop does.
+  public func stamped(_ host: String?) -> Schedule {
+    guard timeZone == nil, let host else { return self }
+    switch self {
+    case .once(let at, _): return .once(at: at, timeZone: host)
+    case .weekly(let days, let time, _): return .weekly(days: days, time: time, timeZone: host)
+    case .cron(let expression, _): return .cron(expression: expression, timeZone: host)
+    case .every, .unknown: return self
+    }
+  }
+
+  /// The schedule as another kind, keeping what carries over: the time, the days and the zone.
+  /// `remembered` is the zone it had before an Every schedule, which has none.
+  public func converted(
+    to kind: ScheduleKind, now: Date = .now, remembered: String? = nil, host: String? = nil
+  ) -> Schedule {
+    var time = "09:00"
+    var days = [1, 2, 3, 4, 5]
+    if case .weekly(let oldDays, let oldTime, _) = self {
+      time = oldTime
+      if Set(oldDays).count < 7 { days = oldDays }
+    }
+    let zone = timeZone ?? remembered
+    let nextHour =
+      Calendar.current.nextDate(after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? now
+    switch kind {
+    case .once:
+      // The next whole hour on the schedule's own clock.
+      let clock = wall(Self.zone(named: zone ?? host), now.timeIntervalSince1970 * 1000)
+      let hour = ((clock / 3_600_000).rounded(.down) + 1) * 3_600
+      return .once(at: Self.once(picked: Date(timeIntervalSince1970: hour)), timeZone: zone)
+    case .every: return .every(minutes: 60, from: (nextHour.timeIntervalSince1970 * 1000).rounded())
+    case .daily: return .weekly(days: Array(0...6), time: time, timeZone: zone)
+    case .weekly: return .weekly(days: days, time: time, timeZone: zone)
+    case .cron:
+      let parts = time.split(separator: ":").compactMap { Int($0) }
+      let list = days.sorted().map(String.init).joined(separator: ",")
+      return .cron(expression: "\(parts.last ?? 0) \(parts.first ?? 9) * * \(list)", timeZone: zone)
+    }
+  }
+
+  // MARK: Pickers
+
+  // A picker edits the fields the schedule writes, not an instant, so it runs in GMT: there the
+  // fields of any zone exist, clock changes included.
+
+  public static var pickerCalendar: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    return calendar
+  }
+
+  /// The wall clock of `zone` at an instant, as a date of the same fields in GMT.
+  public static func pickerDate(_ at: Double, in zone: TimeZone) -> Date {
+    Date(timeIntervalSince1970: wall(zone, at) / 1000)
+  }
+
+  public static func pickerDate(once at: String) -> Date? {
+    onceCivil(at).map { Date(timeIntervalSince1970: utcMillis($0) / 1000) }
+  }
+
+  public static func pickerDate(clock time: String) -> Date? {
+    clockCivil(time).map { Date(timeIntervalSince1970: Double($0.hour * 3600 + $0.minute * 60)) }
+  }
+
+  public static func once(picked date: Date) -> String {
+    let parts = pickerCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+    return String(
+      format: "%04d-%02d-%02dT%02d:%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0, parts.hour ?? 0,
+      parts.minute ?? 0)
+  }
+
+  public static func clock(picked date: Date) -> String {
+    let parts = pickerCalendar.dateComponents([.hour, .minute], from: date)
+    return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
   }
 }
