@@ -144,17 +144,24 @@ struct IslandFace: View {
       // Read once for all the pages, which the archive then keeps once too.
       let picture = faces.image(key, mood, white: inks.isWhite, points: FaceView.side(size, shape))
       let face = FaceView(key: key, mood: mood, size: size, badge: false, picture: picture)
-      Flipbook(size: size, margin: 2) { at in
+      // Each page sits on opaque black, matching the closed island, so it hides the page beneath
+      // without a blend mode and needs about half as many beat timers.
+      Flipbook(size: size, margin: 2, covers: true) { at in
         let turn = at * 2 * .pi
-        if shape == .figure {
-          face
-            .scaleEffect(y: 1 + 0.05 * sin(turn * 2), anchor: .bottom)
-            .rotationEffect(.degrees(5 * sin(turn)))
-            .offset(y: size * 0.036 * cos(turn * 2))
-        } else {
-          // A tile would look loose if it swayed: it breathes.
-          face.scaleEffect(0.95 + 0.05 * cos(turn * 2))
+        Group {
+          if shape == .figure {
+            face
+              .scaleEffect(y: 1 + 0.05 * sin(turn * 2), anchor: .bottom)
+              .rotationEffect(.degrees(5 * sin(turn)))
+              .offset(y: size * 0.036 * cos(turn * 2))
+          } else {
+            // A tile would look loose if it swayed: it breathes.
+            face.scaleEffect(0.95 + 0.05 * cos(turn * 2))
+          }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black)
+        .clipped()
       } still: {
         face
       }
