@@ -719,3 +719,16 @@ public enum MemoryRefusal: String, Sendable {
     self.init(rawValue: reason)
   }
 }
+
+/// Where a search of a memory layer has to look.
+public enum MemorySearch {
+  /// Whether the loaded entries are only a part of the layer.
+  public static func isPartial(hasMore: Bool, loaded: Int, total: Int?) -> Bool {
+    hasMore || total.map { loaded < $0 } ?? false
+  }
+
+  /// Whether the computer has to search: another provider keeps the memory, or not all of it is loaded.
+  public static func asksComputer(external: Bool, hasMore: Bool, loaded: Int, total: Int?) -> Bool {
+    external || isPartial(hasMore: hasMore, loaded: loaded, total: total)
+  }
+}

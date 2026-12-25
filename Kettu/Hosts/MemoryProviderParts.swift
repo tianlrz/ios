@@ -220,6 +220,8 @@ struct MemoryDegradedCard: View {
 
 /// Shared paged search state for external memory layers (debounced `memory.query` + `Load more`).
 struct MemorySearchPage {
+  /// What was searched for, where a page can outlast the text in the field.
+  var query: String = ""
   var items: [MemoryEntry] = []
   var hasMore: Bool = false
   var total: Int?

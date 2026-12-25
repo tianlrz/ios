@@ -10,7 +10,7 @@ struct BotMemoryView: View {
   @Binding var addingMemory: Bool
 
   @State private var query = ""
-  @State private var externalSearch = MemorySearchPage()
+  @State private var search = MemorySearchPage()
   @State private var editingEntryId: String?
   @State private var openedEntryId: String?
   @State private var pendingDelete: MemoryEntry?
@@ -36,10 +36,22 @@ struct BotMemoryView: View {
     memory.entries(scope)
   }
 
+  /// The loaded entries are not all the Bot remembers.
+  private var partial: Bool {
+    MemorySearch.isPartial(
+      hasMore: memory.hasMore(scope), loaded: rawEntries?.count ?? 0, total: memory.totalCount(scope))
+  }
+
+  /// The computer searches, as the loaded entries are not enough.
+  private var asksComputer: Bool {
+    !trimmedQuery.isEmpty && online && botStatus.isReady
+      && MemorySearch.asksComputer(
+        external: botStatus.isExternal, hasMore: memory.hasMore(scope), loaded: rawEntries?.count ?? 0,
+        total: memory.totalCount(scope))
+  }
+
   private var entries: [MemoryEntry] {
-    if botStatus.isExternal && !trimmedQuery.isEmpty {
-      return externalSearch.items
-    }
+    if asksComputer { return search.items }
     let raw = rawEntries ?? []
     let needle = trimmedQuery
     guard !needle.isEmpty else { return raw }
@@ -54,7 +66,9 @@ struct BotMemoryView: View {
   }
 
   private var searchTaskKey: String {
-    "\(trimmedQuery)\n\(botStatus.backendId):\(botStatus.state)\n\(online)\n\(bot.id)"
+    let changed = rawEntries?.map(\.updatedAt).max() ?? 0
+    return "\(trimmedQuery)\n\(botStatus.backendId):\(botStatus.state)\n\(asksComputer)\n\(bot.id)\n"
+      + "\(memory.totalCount(scope) ?? 0):\(changed)"
   }
 
   var body: some View {
@@ -124,7 +138,7 @@ struct BotMemoryView: View {
       await host.refreshBotMemoryProposals(bot.id)
     }
     .task(id: searchTaskKey) {
-      await runExternalSearch()
+      await runSearch()
     }
     .refreshable {
       await memory.readLayer(scope)
@@ -153,17 +167,17 @@ struct BotMemoryView: View {
   }
 
   @ViewBuilder private var remembered: some View {
-    let external = botStatus.isExternal && !trimmedQuery.isEmpty
+    let found = asksComputer
     let entries = entries
     let count =
-      external
-      ? (externalSearch.total ?? entries.count)
+      found
+      ? (search.query == trimmedQuery ? search.total ?? entries.count : 0)
       : trimmedQuery.isEmpty ? (memory.totalCount(scope) ?? entries.count) : entries.count
     BotListHeader(title: Text("Remembered"), count: count) {
-      if external && externalSearch.mode == "semantic" { KindTag(Text("Semantic"), icon: .sparkles) }
+      if found && search.mode == "semantic" { KindTag(Text("Semantic"), icon: .sparkles) }
     }
-    if external {
-      externalSearchBody
+    if found {
+      foundBody
     } else if rawEntries == nil {
       MemoryStatusRow(host: host, error: memory.layerError(scope)) {
         Task { await memory.readLayer(scope) }
@@ -175,6 +189,12 @@ struct BotMemoryView: View {
           Task { await memory.readLayer(scope) }
         }
         .botRow()
+      }
+      if !trimmedQuery.isEmpty && partial {
+        Text("Only the loaded entries are searched.")
+          .font(Typography.scaled(12.5, relativeTo: .caption))
+          .foregroundStyle(Palette.ink3)
+          .botRow()
       }
       if entries.isEmpty {
         noMatch
@@ -217,21 +237,21 @@ struct BotMemoryView: View {
     }
   }
 
-  @ViewBuilder private var externalSearchBody: some View {
-    if externalSearch.loading && externalSearch.items.isEmpty {
+  @ViewBuilder private var foundBody: some View {
+    if search.query != trimmedQuery || (search.loading && search.items.isEmpty) {
       FormLoadingRow().botRow()
-    } else if let error = externalSearch.error {
+    } else if let error = search.error {
       MemoryStatusRow(host: host, error: error) {
-        Task { await runExternalSearch(immediate: true) }
+        Task { await runSearch(immediate: true) }
       }
       .botRow()
-    } else if externalSearch.items.isEmpty {
+    } else if search.items.isEmpty {
       noMatch
     } else {
-      ForEach(externalSearch.items) { entryRow($0) }
-      if externalSearch.hasMore {
-        loadMoreButton(loading: externalSearch.loadingMore) {
-          Task { await loadMoreExternalSearch() }
+      ForEach(search.items) { entryRow($0) }
+      if search.hasMore {
+        loadMoreButton(loading: search.loadingMore) {
+          Task { await loadMoreFound() }
         }
       }
     }
@@ -334,14 +354,14 @@ struct BotMemoryView: View {
 
   // MARK: External Search & Actions
 
-  private func runExternalSearch(immediate: Bool = false) async {
+  private func runSearch(immediate: Bool = false) async {
     let q = trimmedQuery
-    guard !q.isEmpty, online, botStatus.isExternal, botStatus.isReady else {
-      externalSearch = MemorySearchPage()
+    guard asksComputer else {
+      search = MemorySearchPage()
       return
     }
-    externalSearch.loading = true
-    externalSearch.error = nil
+    search.loading = true
+    search.error = nil
     if !immediate {
       try? await Task.sleep(for: .milliseconds(300))
       guard !Task.isCancelled else { return }
@@ -349,29 +369,32 @@ struct BotMemoryView: View {
     do {
       let page = try await memory.query(scope, query: q, offset: 0, limit: HostMemory.pageSize)
       guard !Task.isCancelled else { return }
-      externalSearch = MemorySearchPage(
-        items: page.items, hasMore: page.hasMore, total: page.total, mode: page.mode, loading: false)
+      search = MemorySearchPage(
+        query: q, items: page.items, hasMore: page.hasMore, total: page.total, mode: page.mode, loading: false)
     } catch {
       guard !Task.isCancelled else { return }
-      externalSearch = MemorySearchPage(loading: false, error: MemoryText.failure(error))
+      search = MemorySearchPage(query: q, loading: false, error: MemoryText.failure(error))
     }
   }
 
-  private func loadMoreExternalSearch() async {
+  private func loadMoreFound() async {
     let q = trimmedQuery
-    guard !q.isEmpty, online, externalSearch.hasMore, !externalSearch.loadingMore else { return }
-    externalSearch.loadingMore = true
+    guard asksComputer, search.query == q, search.hasMore, !search.loadingMore else { return }
+    search.loadingMore = true
     do {
       let page = try await memory.query(
-        scope, query: q, offset: externalSearch.items.count, limit: HostMemory.pageSize)
-      let seen = Set(externalSearch.items.map(\.id))
-      externalSearch.items.append(contentsOf: page.items.filter { !seen.contains($0.id) })
-      externalSearch.hasMore = page.hasMore
-      externalSearch.total = page.total ?? externalSearch.total
-      externalSearch.mode = page.mode ?? externalSearch.mode
-      externalSearch.loadingMore = false
+        scope, query: q, offset: search.items.count, limit: HostMemory.pageSize)
+      // A page of an earlier search does not join the newer one.
+      guard search.query == q else { return }
+      let seen = Set(search.items.map(\.id))
+      search.items.append(contentsOf: page.items.filter { !seen.contains($0.id) })
+      search.hasMore = page.hasMore
+      search.total = page.total ?? search.total
+      search.mode = page.mode ?? search.mode
+      search.loadingMore = false
     } catch {
-      externalSearch.loadingMore = false
+      guard search.query == q else { return }
+      search.loadingMore = false
       failure = MemoryText.failure(error)
     }
   }
@@ -403,7 +426,7 @@ struct BotMemoryView: View {
     Task {
       do {
         try await memory.remove(scope, id: entry.id)
-        externalSearch.items.removeAll { $0.id == entry.id }
+        search.items.removeAll { $0.id == entry.id }
       } catch {
         failure = MemoryText.failure(error)
       }
