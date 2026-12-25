@@ -51,6 +51,8 @@ struct FileEditorView: View {
 
   @State private var text: String
   @State private var savedText: String
+  /// The file as last read or written, whose line breaks a save puts back.
+  @State private var file: EditorLineBreaks
   @State private var version: String?
   @State private var saving = false
   @State private var saveError: String?
@@ -86,14 +88,20 @@ struct FileEditorView: View {
     self.initialVersion = initialVersion
     self.changes = changes
     self.onSaved = onSaved
-    _text = State(initialValue: initialText)
-    _savedText = State(initialValue: initialText)
+    let file = EditorLineBreaks(initialText)
+    _file = State(initialValue: file)
+    _text = State(initialValue: file.text)
+    _savedText = State(initialValue: file.text)
     _version = State(initialValue: initialVersion)
   }
 
   private var fileName: String { FilePath.name(path) }
   private var isDirty: Bool { text != savedText }
-  private var exceedsSizeLimit: Bool { Data(text.utf8).count > FileWriteLimits.limit(for: path) }
+  private var exceedsSizeLimit: Bool {
+    // A CRLF file's bytes are one more for each line than the editor's text.
+    let returns = file.usual == "\r\n" ? text.utf8.count { $0 == UInt8(ascii: "\n") } : 0
+    return text.utf8.count + returns > FileWriteLimits.limit(for: path)
+  }
 
   var body: some View {
     NavigationStack {
@@ -397,11 +405,13 @@ struct FileEditorView: View {
     saving = true
     defer { saving = false }
     // The editor stays open to typing while the write is on its way; only what was sent is saved.
-    let sent = text
+    let draft = text
+    let sent = file.restoring(draft)
     do {
       let written = try await host.client.writeFile(
         projectPath, path: path, text: sent, version: force ? nil : version)
-      savedText = sent
+      file = EditorLineBreaks(sent)
+      savedText = draft
       version = written.version
       onSaved(sent, written)
     } catch let error as HostRequestError where error.isFileConflict && !force {
@@ -429,8 +439,9 @@ struct FileEditorView: View {
           conflictAlert = true
           return
         }
-        text = latest
-        savedText = latest
+        file = EditorLineBreaks(latest)
+        text = file.text
+        savedText = file.text
         version = latestVersion
         onSaved(latest, FileWritten(version: latestVersion, size: Data(latest.utf8).count))
       }
