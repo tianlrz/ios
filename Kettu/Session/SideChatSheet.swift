@@ -9,7 +9,6 @@ struct SideChatSheet: View {
   var shown: SideChatView?
   var shownAgents: [SideChatAgent]?
   @Environment(\.putAway) private var putAway
-  @State private var text = ""
   @State private var focused = false
   @State private var pulledUp = false
   @State private var agents: [SideChatAgent] = []
@@ -21,6 +20,7 @@ struct SideChatSheet: View {
   @State private var error: String?
   @AppStorage(ComposerPreferences.returnToSendKey) private var returnToSend = false
 
+  private var text: String { model.host.sideDrafts[model.id]?.text ?? "" }
   private var chat: SideChatView? { shown ?? model.session?.sideChat }
   private var entries: [SideChatEntry] { chat?.entries ?? [] }
   private var answering: Bool { entries.last?.status == .answering }
@@ -249,7 +249,9 @@ struct SideChatSheet: View {
       }
       HStack(alignment: .bottom, spacing: 8) {
         PlainTextEditor(
-          placeholder: entries.isEmpty ? "Ask a question…" : "Ask a follow-up…", text: $text, lines: 1...5,
+          placeholder: entries.isEmpty ? "Ask a question…" : "Ask a follow-up…",
+          text: Binding(get: { text }, set: { model.host.sideDrafts[model.id, default: SideChatDraft()].text = $0 }),
+          lines: 1...5,
           isFocused: $focused,
           returnToSend: returnToSend,
           canSubmit: ready,
@@ -285,12 +287,16 @@ struct SideChatSheet: View {
   private func ask() {
     let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !question.isEmpty else { return }
-    text = ""
+    let host = model.host
+    let id = model.id
+    let taken = SideChatDraft(text: question, quote: model.sideQuote)
+    host.sideDrafts[id] = nil
     cleared = false
-    let quote = model.sideQuote
-    model.sideQuote = nil
     let agent = other ? agentId : nil
-    call { try await $0.sideAsk(model.id, question: question, quote: quote, agentId: agent) }
+    // The panel may be closed by the time it fails, so it goes back into the session's draft.
+    call(failed: { host.sideDrafts[id, default: SideChatDraft()].putBack(taken) }) {
+      try await $0.sideAsk(id, question: question, quote: taken.quote, agentId: agent)
+    }
   }
 
   private func clear() {
@@ -310,12 +316,14 @@ struct SideChatSheet: View {
     putAway()
   }
 
-  private func call(_ action: @escaping (HostClient) async throws -> Void) {
+  private func call(failed: @escaping () -> Void = {}, _ action: @escaping (HostClient) async throws -> Void) {
     Task {
       do {
         try await action(model.host.client)
       } catch let failure as HostRequestError where failure.code == "unknown_method" {
+        failed()
       } catch {
+        failed()
         self.error = model.host.words(for: error)
       }
     }

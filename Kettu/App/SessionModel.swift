@@ -193,7 +193,10 @@ final class SessionModel {
   /// The list of sent messages in the composer's place.
   var historyOpen = false
   /// A passage of a reply the next side question is about.
-  var sideQuote: String?
+  var sideQuote: String? {
+    get { host.sideDrafts[id]?.quote }
+    set { host.sideDrafts[id, default: SideChatDraft()].quote = newValue }
+  }
   /// The find bar over the thread.
   var finding = false
   /// Comments on passages of replies, sent with the next message.

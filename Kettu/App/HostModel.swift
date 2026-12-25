@@ -199,6 +199,8 @@ final class HostModel: Identifiable {
   @ObservationIgnored private var drafts: DraftStore?
   /// Notes written for tasks' waiting steps, and the steps whose answer is on its way.
   var taskDrafts: [String: String] = [:]
+  /// What is written for each session's side chat, which outlives its panel.
+  var sideDrafts: [String: SideChatDraft] = [:]
   var taskSends: Set<String> = []
   /// The lists went stale only because the connection dropped, so a resumed session makes them
   /// live again.
