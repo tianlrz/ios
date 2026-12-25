@@ -432,14 +432,16 @@ private struct SlideBullets: View {
   }
 }
 
-/// A slide's table: ruled cells, the header on the deck's surface; smaller when it is long.
+/// A slide's table: ruled cells, the header on the deck's surface. A free element gives its own text
+/// size; a layout's table picks one, smaller when it is long.
 private struct SlideTable: View {
   let columns: [String]
   let rows: [[String]]
   let palette: SlidePalette
+  var textSize: CGFloat?
 
   var body: some View {
-    let size: CGFloat = rows.count > 10 ? 20 : 25
+    let size: CGFloat = textSize ?? (rows.count > 10 ? 20 : 25)
     VStack(spacing: 0) {
       row(columns, size: size).fontWeight(.bold).background(palette.surface)
       ForEach(Array(rows.enumerated()), id: \.offset) { _, cells in row(cells, size: size) }
@@ -525,10 +527,8 @@ private struct SlideElementView: View {
         }
       }
     case .table(let rows, let size):
-      let fontSize = CGFloat(size ?? 20)
       if let header = rows.first {
-        SlideTable(columns: header, rows: Array(rows.dropFirst()), palette: palette)
-          .font(.system(size: fontSize))
+        SlideTable(columns: header, rows: Array(rows.dropFirst()), palette: palette, textSize: CGFloat(size ?? 20))
           .frame(width: width, height: height, alignment: .topLeading)
       }
     case .unknown:
