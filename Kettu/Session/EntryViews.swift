@@ -1896,7 +1896,8 @@ struct RunActivity: Equatable {
     search: for entry in entries.reversed() {
       switch entry {
       case .tool(let tool) where tool.isActive:
-        step = .tool(tool.kind, file: tool.path.map { ($0 as NSString).lastPathComponent }, same: active(tool.kind))
+        let file = tool.severalFiles ?? tool.path.map { ($0 as NSString).lastPathComponent }
+        step = .tool(tool.kind, file: file, same: active(tool.kind))
         break search
       case .compaction(let compaction) where compaction.status == "in_progress":
         step = .compacting
@@ -1990,7 +1991,15 @@ extension ToolEntry {
   /// What the step acted on: a file's name alone, a command as typed, a parsed search/fetch target,
   /// or the tool's own title.
   var target: String {
-    stepTarget(verb: verb)
+    severalFiles ?? stepTarget(verb: verb)
+  }
+
+  /// "a.swift and 2 more files" for an edit of several files; nil when it has one at most.
+  var severalFiles: String? {
+    let files = editedFiles
+    guard files.count > 1 else { return nil }
+    let name = (files[0] as NSString).lastPathComponent
+    return String(localized: "\(name) and \(files.count - 1) more files")
   }
 }
 

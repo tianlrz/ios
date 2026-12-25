@@ -236,6 +236,22 @@ public enum ToolStepTarget {
 }
 
 extension ToolEntry {
+  /// The files an edit changed, each once: those of its diffs, else its locations, as the desktop
+  /// counts them. Empty for every other kind of call.
+  public var editedFiles: [String] {
+    guard toolKind == .edit else { return [] }
+    var paths: [String] = content.compactMap { item in
+      switch item {
+      case .diff(let diff): diff.path
+      case .digest(let digest) where digest.of == .diff: digest.path
+      default: nil
+      }
+    }
+    if paths.isEmpty { paths = locations.map(\.path) }
+    var seen: Set<String> = []
+    return paths.filter { !$0.isEmpty && seen.insert($0).inserted }
+  }
+
   /// What the step acted on, formatted as a single line without exposing raw JSON payloads.
   public func stepTarget(verb: String = "") -> String {
     ToolStepTarget.target(for: self, verb: verb)

@@ -588,7 +588,8 @@ struct StepLine: View {
         }
         .foregroundStyle(Palette.threadText)
         .lineLimit(1)
-        .truncationMode(.tail)
+        // How many more files there are stands at the end.
+        .truncationMode(tool.severalFiles == nil ? .tail : .middle)
       }
       if tool.changesFiles, tool.isEdit {
         let counts = tool.diffCounts

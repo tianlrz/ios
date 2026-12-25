@@ -286,6 +286,7 @@ extension ToolEntry {
     guard let verb else { return (label ?? title, nil, false) }
     switch toolKind {
     case .read, .edit, .delete, .move:
+      if let severalFiles { return (verb, severalFiles, false) }
       if let path { return (verb, Self.relative(path, to: projectPath), true) }
       // A title such as "Read File" says no more than the verb.
       let same = title.lowercased().hasPrefix(String(verb.lowercased().prefix(4)))
