@@ -771,3 +771,26 @@ public struct MarketConnectionChange: Hashable, Sendable, Decodable {
     self = change
   }
 }
+
+/// What the computer's connections say of a sign-in whose ending event may have been missed.
+public enum MarketSignInCheck: Equatable, Sendable {
+  case connected(account: String?)
+  /// Read, and nothing says this sign-in succeeded.
+  case unfinished
+  /// The connections could not be read, so nothing may be undone.
+  case unread
+
+  /// `wasConnected` is whether the server was connected before the sign-in began, which makes its
+  /// being connected now no sign of this one.
+  public init(_ serverId: String, in connections: [String: MarketConnection]?, wasConnected: Bool) {
+    guard let connections else {
+      self = .unread
+      return
+    }
+    if !wasConnected, case .connected(let account)? = connections[serverId] {
+      self = .connected(account: account)
+    } else {
+      self = .unfinished
+    }
+  }
+}

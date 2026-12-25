@@ -148,6 +148,8 @@ struct ConnectFlow: Equatable {
   var fresh: Bool
   /// Keeps the sheet open in the ready state after sign-in completes.
   var showReady = true
+  /// Connected before this sign-in began, so being connected does not finish it.
+  var wasConnected = false
   var phase: Phase
 }
 
@@ -353,7 +355,13 @@ final class MarketplaceModel {
   }
 
   private func loadConnections() async {
-    if let read = try? await host.client.marketConnections() { connections = read }
+    guard let read = try? await host.client.marketConnections() else { return }
+    connections = read
+    // The event that ends a sign-in is lost when the app was away for long.
+    guard let flow = connecting, case .waiting = flow.phase,
+      case .connected(let account) = MarketSignInCheck(flow.serverId, in: read, wasConnected: flow.wasConnected)
+    else { return }
+    succeed(account)
   }
 
   private func loadStatus() async {
@@ -821,6 +829,12 @@ final class MarketplaceModel {
       // Cancelled while it was saved.
       guard connecting?.serverId == id else { return await dropFresh(id) }
     }
+    if connecting?.fresh == false {
+      // A server signing in again may be connected already; unread, it is taken to be.
+      let before = try? await host.client.marketConnections()
+      guard let flow = connecting, flow.serverId == id, flow.phase == .starting else { return }
+      connecting?.wasConnected = MarketSignInCheck(id, in: before, wasConnected: false) != .unfinished
+    }
     let openOnHost = (server?.spec.oauthFlow ?? keptOne?.spec.oauthFlow) != "device"
     let start: ConnectStart
     do {
@@ -835,23 +849,40 @@ final class MarketplaceModel {
     connecting?.phase = .waiting(start)
     // The sign-in ends in `market.connectionChanged`; past five minutes it is given up.
     try? await Task.sleep(for: .seconds(300))
-    if case .waiting(let waiting)? = connecting?.phase, waiting.loginId == start.loginId {
-      try? await host.client.cancelConnect(start.loginId)
+    if isWaiting(start.loginId) { await timeOutConnect(id, loginId: start.loginId) }
+  }
+
+  private func isWaiting(_ loginId: String) -> Bool {
+    if case .waiting(let start)? = connecting?.phase { start.loginId == loginId } else { false }
+  }
+
+  /// The app may have been away when the sign-in ended, so the computer is asked before it is given up.
+  private func timeOutConnect(_ id: String, loginId: String) async {
+    var read = try? await host.client.marketConnections()
+    if read == nil {
+      // Just back in the foreground, the first request can go down with the old connection.
+      try? await Task.sleep(for: .seconds(3))
+      read = try? await host.client.marketConnections()
+    }
+    guard isWaiting(loginId), let flow = connecting else { return }
+    if let read { connections = read }
+    switch MarketSignInCheck(id, in: read, wasConnected: flow.wasConnected) {
+    case .connected(let account):
+      succeed(account)
+    case .unfinished:
+      try? await host.client.cancelConnect(loginId)
       await fail(id, String(localized: "It timed out before the sign-in finished."))
+    case .unread:
+      await fail(
+        id, String(localized: "Couldn't check the sign-in on \(host.displayName), so \(flow.title) wasn't removed."),
+        keep: true)
     }
   }
 
   private func finishConnect(_ change: MarketConnectionChange) {
     guard let flow = connecting, case .waiting(let start) = flow.phase, start.loginId == change.loginId else { return }
     if case .connected(let account) = change.connection {
-      if flow.showReady {
-        connecting = ConnectFlow(
-          serverId: flow.serverId, title: flow.title, fresh: false, showReady: true, phase: .ready(account: account))
-      } else {
-        connecting = nil
-        let server = keptServer(flow.serverId)
-        ready(flow.title, server?.agents ?? .all)
-      }
+      succeed(account)
     } else {
       let why: String =
         switch change.connection {
@@ -863,15 +894,30 @@ final class MarketplaceModel {
     }
   }
 
-  private func fail(_ id: String, _ why: String) async {
+  private func succeed(_ account: String?) {
+    guard let flow = connecting else { return }
+    if flow.showReady {
+      connecting = ConnectFlow(
+        serverId: flow.serverId, title: flow.title, fresh: false, showReady: true, phase: .ready(account: account))
+    } else {
+      connecting = nil
+      let server = keptServer(flow.serverId)
+      ready(flow.title, server?.agents ?? .all)
+    }
+  }
+
+  /// `keep` leaves a server this flow added, when it may have connected.
+  private func fail(_ id: String, _ why: String, keep: Bool = false) async {
     guard let flow = connecting, flow.serverId == id else { return }
-    if flow.fresh { await dropFresh(id) }
+    if flow.fresh, !keep { await dropFresh(id) }
     connecting = ConnectFlow(
       serverId: id, title: flow.title, fresh: false, showReady: flow.showReady, phase: .failed(why))
   }
 
   private func dropFresh(_ id: String) async {
-    try? await saveServers((kept?.mcp ?? []).filter { $0.id != id })
+    // By id, from the list as it is now: it may have changed elsewhere since it was read here.
+    guard let now = try? await host.client.marketplace() else { return }
+    if let next = try? await host.client.editMarketServers(remove: [id], kept: now.mcp) { kept = next }
   }
 
   /// 通知宿主机重新在本地浏览器中打开进行中的 OAuth 授权页；无头宿主或旧版宿主优雅降级为复制链接。

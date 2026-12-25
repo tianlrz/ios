@@ -438,7 +438,7 @@ struct MarketSignInView: View {
   }
 
   private var cancelButtonTitle: LocalizedStringKey {
-    kept != nil ? "Cancel" : "Cancel install"
+    kept != nil || model.keptServer(serverId) != nil ? "Cancel" : "Cancel install"
   }
 
   private func startConnect() {

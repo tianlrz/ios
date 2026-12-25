@@ -18090,6 +18090,22 @@
         }
       }
     },
+    "Couldn't check the sign-in on %@, so %@ wasn't removed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't check the sign-in on %1$@, so %2$@ wasn't removed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法向 %1$@ 确认登录结果，因此没有移除 %2$@。"
+          }
+        }
+      }
+    },
     "Couldn't read your paired computers": {
       "localizations": {
         "zh-Hans": {
