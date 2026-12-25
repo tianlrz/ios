@@ -80,6 +80,7 @@ struct SessionScreen: View {
   @State private var devices: MobileDevicesModel?
   @State private var renaming = false
   @State private var deleting = false
+  @State private var archiving: ArchiveAsk?
   @State private var newTitle = ""
   @FocusState private var titleFocused: Bool
   @State private var followPace = FollowPace()
@@ -586,6 +587,7 @@ struct SessionScreen: View {
         summary: summary,
         mediaZoom: mediaZoom,
         deleting: $deleting,
+        archiving: $archiving,
         onWindowPresence: { inWindow in
           isActiveScreen = inWindow
           if inWindow {
@@ -603,7 +605,8 @@ struct SessionScreen: View {
             AudioPlayback.shared.stop()
           }
         },
-        onDeleted: goBack
+        onDeleted: goBack,
+        onArchived: goBack
       )
     )
   }
@@ -886,7 +889,7 @@ struct SessionScreen: View {
         } else if model.host.isArchived(model.id) {
           ArchivedBar(model: model) { deleting = true }
         } else if let summary, summary.worktree?.state == "gone" {
-          WorktreeGoneBar(model: model, summary: summary)
+          WorktreeGoneBar(model: model, summary: summary) { archive(summary) }
         } else if session.status == .authRequired {
           SignInNeededCard(model: model, agentId: session.agentId)
         } else if !model.host.state.isConnected && model.host.signal == .offline {
@@ -1865,13 +1868,21 @@ struct SessionScreen: View {
     var items: [PopItem] = []
     if summary.parentId == nil {
       items.append(
-        .row(String(localized: "Archive"), icon: .archive) {
-          app.archive(model.host, summary)
-          goBack()
-        })
+        .row(String(localized: "Archive"), icon: .archive) { archive(summary) })
     }
     items.append(.row(String(localized: "Delete…"), icon: .trash, danger: true) { deleting = true })
     return items
+  }
+
+  /// Archives from this page, asking first while that would stop something. The page is left once
+  /// the session is archived.
+  private func archive(_ summary: SessionSummary) {
+    if let ask = ArchiveAsk(host: model.host, stopping: summary) {
+      archiving = ask
+    } else {
+      app.archive(model.host, summary)
+      goBack()
+    }
   }
 
   /// Opens a page, or goes back to it when it is the one right under this.
@@ -2719,8 +2730,10 @@ private struct SessionPresentationAndPresenceModifier: ViewModifier {
   let summary: SessionSummary?
   let mediaZoom: Namespace.ID
   @Binding var deleting: Bool
+  @Binding var archiving: ArchiveAsk?
   let onWindowPresence: (Bool) -> Void
   let onDeleted: () -> Void
+  let onArchived: () -> Void
 
   func body(content: Content) -> some View {
     content
@@ -2743,6 +2756,7 @@ private struct SessionPresentationAndPresenceModifier: ViewModifier {
         app.sessionRefChanged(screen, ref: next)
       }
       .modifier(DeleteFromTitle(isPresented: $deleting, host: model.host, summary: summary, deleted: onDeleted))
+      .sheet(item: $archiving) { ask in ArchiveSheet(ask: ask, archived: onArchived) }
   }
 }
 
