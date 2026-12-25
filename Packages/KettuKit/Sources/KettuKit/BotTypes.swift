@@ -1515,6 +1515,19 @@ public struct BotView: Codable, Hashable, Sendable, Identifiable {
     return now - ref >= Self.idleThresholdMs
   }
 
+  /// The Bots of one computer that may be offered for cleanup. None while its routines have not been
+  /// read (`routines` is nil), as a routine of any of them might be what still uses it.
+  public static func idle(
+    _ bots: [BotView], routines: [Routine]?, channels: [BotChannelView], now: Double
+  ) -> [BotView] {
+    guard let routines else { return [] }
+    let routined = Set(routines.compactMap(\.botId))
+    return bots.filter { bot in
+      let serves = channels.contains { $0.config.defaultBotId == bot.id || $0.connection(for: bot.id) != nil }
+      return bot.isIdleEligible(now: now, hasRoutine: routined.contains(bot.id), isChannelDefault: serves)
+    }
+  }
+
   /// 是否存在待主人处理的事项（含工单、待审群回帖、就地放行卡）。
   public var totalWaitingCount: Int {
     needsYouCount + (channelReplies?.count ?? 0) + (grantAsks?.count ?? 0)

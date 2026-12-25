@@ -69,7 +69,7 @@ struct HomeView: View {
       if onScreen { await runs.follow(followed) }
     }
     .sheet(isPresented: Binding(get: { app.cleaningBots }, set: { app.cleaningBots = $0 })) {
-      IdleBotsSheet(items: HostBot.idle(on: hosts))
+      IdleBotsSheet(hosts: hosts)
     }
     .fullScreenCover(isPresented: Binding(get: { app.selectingSessions }, set: { app.selectingSessions = $0 })) {
       SelectSessionsPage(hosts: hosts)

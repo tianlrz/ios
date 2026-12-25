@@ -3,27 +3,27 @@ import SwiftUI
 
 extension HostBot {
   /// The Bots of these computers nothing has asked for in 30 days, which can be cleaned up.
-  @MainActor static func idle(on hosts: [HostModel]) -> [HostBot] {
+  @MainActor static func idle(on hosts: [HostModel], routines: RoutinesStore) -> [HostBot] {
     let now = Date.now.timeIntervalSince1970 * 1000
     return hosts.filter(\.state.isConnected).flatMap { host in
-      host.bots.filter { bot in
-        let serves = host.botChannels.contains {
-          $0.config.defaultBotId == bot.id || $0.connection(for: bot.id) != nil
-        }
-        return bot.isIdleEligible(now: now, hasRoutine: false, isChannelDefault: serves)
-      }
-      .map { HostBot(host: host, bot: $0) }
+      BotView.idle(host.bots, routines: routines.lists[host.id]?.routines, channels: host.botChannels, now: now)
+        .map { HostBot(host: host, bot: $0) }
     }
   }
 }
 
 /// The Bots nobody has used for a month: delete some, or keep them all.
 struct IdleBotsSheet: View {
-  let items: [HostBot]
+  let hosts: [HostModel]
+  @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
   @State private var selectedIds: Set<String> = []
   @State private var working = false
   @State private var failure: String?
+
+  /// As things stand now: a Bot that gets work or a routine leaves the list.
+  private var items: [HostBot] { HostBot.idle(on: hosts, routines: app.requests.routines) }
+  private var picked: [HostBot] { items.filter { selectedIds.contains($0.id) } }
 
   var body: some View {
     NavigationStack {
@@ -75,13 +75,13 @@ struct IdleBotsSheet: View {
               if working {
                 DotMatrix(phase: .chase, size: 14)
               } else {
-                Text("Delete ^[\(selectedIds.count) selected Bot](inflect: true)")
+                Text("Delete ^[\(picked.count) selected Bot](inflect: true)")
                   .fontWeight(.semibold)
               }
               Spacer()
             }
           }
-          .disabled(selectedIds.isEmpty || working)
+          .disabled(picked.isEmpty || working)
 
           Button {
             dismissAll()
@@ -107,6 +107,9 @@ struct IdleBotsSheet: View {
     .onAppear {
       selectedIds = Set(items.map(\.id))
     }
+    .task {
+      for host in hosts where host.state.isConnected { await app.requests.routines.load(host) }
+    }
   }
 
   private func lastActiveLabel(_ item: HostBot) -> String {
@@ -118,21 +121,39 @@ struct IdleBotsSheet: View {
   }
 
   private func deleteSelected() {
-    let targets = items.filter { selectedIds.contains($0.id) }
+    let targets = picked
     guard !targets.isEmpty else { return }
     working = true
     Task {
       defer { working = false }
+      var kept: [String] = []
       for item in targets {
         do {
+          // Checked again right before, as it may have got work or a routine since it was listed.
+          guard try await stillIdle(item) else {
+            kept.append(item.bot.name)
+            continue
+          }
           try await item.host.deleteBot(item.bot.id, keepSessions: true)
         } catch {
           failure = error.localizedDescription
           return
         }
       }
-      dismiss()
+      if kept.isEmpty {
+        dismiss()
+      } else {
+        failure = String(localized: "Not deleted, because no longer idle: \(kept.formatted(.list(type: .and)))")
+      }
     }
+  }
+
+  /// Reads the computer's routines anew; throws when they cannot be read, so nothing is deleted.
+  private func stillIdle(_ item: HostBot) async throws -> Bool {
+    let routines = try await item.host.client.routines().routines
+    guard item.host.state.isConnected, let bot = item.host.bot(item.bot.id) else { return false }
+    let now = Date.now.timeIntervalSince1970 * 1000
+    return !BotView.idle([bot], routines: routines, channels: item.host.botChannels, now: now).isEmpty
   }
 
   private func dismissAll() {

@@ -10212,6 +10212,16 @@
         }
       }
     },
+    "Not deleted, because no longer idle: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有删除，已经不算闲置：%@"
+          }
+        }
+      }
+    },
     "Reply here and the step goes on.": {
       "localizations": {
         "zh-Hans": {

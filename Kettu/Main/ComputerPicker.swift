@@ -624,7 +624,7 @@ enum HomeViewMenu {
             }
           }))
     }
-    if !HostBot.idle(on: hosts).isEmpty {
+    if !HostBot.idle(on: hosts, routines: app.requests.routines).isEmpty {
       items.append(
         .row(String(localized: "Clean up unused Bots…"), icon: .bot) {
           leave()
