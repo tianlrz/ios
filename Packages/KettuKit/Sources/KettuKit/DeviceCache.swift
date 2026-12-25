@@ -15,6 +15,7 @@ public struct CachedLists: Codable, Hashable, Sendable {
   /// Nil in what a version from before Bots saved.
   public var bots: [BotView]?
   public var botRequests: [BotRequest]?
+  public var olderBotRequests: [String: BotPageCursor]?
   public var botChannels: [BotChannelView]?
   /// Nil in what a version from before Bot pins saved.
   public var botPins: [String: BotPin]?
@@ -27,7 +28,7 @@ public struct CachedLists: Codable, Hashable, Sendable {
     savedAt: Date, sessions: [SessionSummary], projects: [Project], agents: [AgentStatus],
     agentOptions: [AgentOptions], tasks: [TaskSummary] = [], bots: [BotView] = [],
     botRequests: [BotRequest] = [], botChannels: [BotChannelView] = [], botPins: [String: BotPin]? = nil,
-    noProject: NoProject? = nil, known: Set<HostList>? = nil
+    noProject: NoProject? = nil, known: Set<HostList>? = nil, olderBotRequests: [String: BotPageCursor]? = nil
   ) {
     self.savedAt = savedAt
     self.sessions = sessions
@@ -37,6 +38,7 @@ public struct CachedLists: Codable, Hashable, Sendable {
     self.tasks = tasks
     self.bots = bots
     self.botRequests = botRequests
+    self.olderBotRequests = olderBotRequests
     self.botChannels = botChannels
     self.botPins = botPins
     self.noProject = noProject
@@ -64,9 +66,10 @@ extension HostCache {
   public func cached(at date: Date = .now) -> CachedLists {
     CachedLists(
       savedAt: date, sessions: Array(summaries.values), projects: projects, agents: agents,
-      agentOptions: agentOptions, tasks: Array(tasks.values), bots: Array(bots.values),
-      botRequests: Array(botRequests.values), botChannels: botChannels, botPins: botPins, noProject: noProject,
-      known: known)
+      agentOptions: agentOptions, tasks: Array(tasks.values), bots: bots.values.map(\.trimmedForSaving),
+      botRequests: botRequests.values.filter { !pagedRequestIds.contains($0.id) }, botChannels: botChannels,
+      botPins: botPins, noProject: noProject,
+      known: known, olderBotRequests: listedOlderRequests)
   }
 
   /// Starts from the lists this device saved, before the host sends its own.
@@ -75,7 +78,8 @@ extension HostCache {
     load(tasks: cached.tasks ?? [])
     load(
       bots: BotList(
-        bots: cached.bots ?? [], requests: cached.botRequests ?? [], channels: cached.botChannels ?? []))
+        bots: cached.bots ?? [], requests: cached.botRequests ?? [], channels: cached.botChannels ?? [],
+        olderRequests: cached.olderBotRequests))
     load(botPins: cached.botPins ?? [:])
     load(noProject: cached.noProject)
     known = cached.known ?? Set(HostList.allCases)

@@ -86,7 +86,7 @@ private struct BotChatDot: View {
     items.append(
       .row(String(localized: "New chat"), icon: .newSession, disabled: !host.state.isConnected, action: new))
     if !this.isEmpty { items.append(.more(String(localized: "This chat"), icon: .edit, this)) }
-    let away = bot.allChats.count { $0.archived }
+    let away = bot.chatPage?.archived.total ?? bot.allChats.count { $0.archived }
     if away > 0 {
       items.append(
         .row(
@@ -199,6 +199,27 @@ struct BotAllChatsDrawer: View {
   }
 }
 
+/// The next older page of a list the computer sends only the newest of.
+struct BotLoadEarlierButton: View {
+  let loading: Bool
+  let online: Bool
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 8) {
+        if loading { ProgressView() }
+        Text("Load earlier")
+      }
+      .frame(maxWidth: .infinity, minHeight: 30)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .foregroundStyle(online ? Palette.primaryInk : Palette.ink3)
+    .disabled(loading || !online)
+  }
+}
+
 /// The chats put away, to open, take back or delete.
 struct BotArchivedChatsDrawer: View {
   let host: HostModel
@@ -208,6 +229,7 @@ struct BotArchivedChatsDrawer: View {
   @State private var query = ""
   @State private var deleting: BotChat?
   @State private var busy: String?
+  @State private var loading = false
   @State private var failure: String?
   @Environment(\.putAway) private var putAway
 
@@ -228,19 +250,26 @@ struct BotArchivedChatsDrawer: View {
 
   var body: some View {
     let chats = chats
+    let more = bot?.chatPage?.archived.before != nil
     VStack(spacing: 0) {
       DrawerBar(title: Text("Archived chats"))
-      if chats.isEmpty && query.isEmpty {
+      if chats.isEmpty && query.isEmpty && !more {
         ContentUnavailableView("No archived chats", image: .archiveBox)
       } else {
         Form {
-          if !query.isEmpty || chats.count > 6 {
+          if !query.isEmpty || chats.count > 6 || more {
             SearchField(prompt: Text("Search chats"), text: $query, raised: true).formBareRow()
           }
           Section {
             ForEach(chats) { chat in row(chat) }
+            if more {
+              BotLoadEarlierButton(loading: loading, online: online, action: loadEarlier)
+            }
           } footer: {
             FormFootnoteMark {
+              if more && !query.isEmpty {
+                Text("Searches only the loaded chats.")
+              }
               Text("What was learned in them stays in the shared memory.")
             }
           }
@@ -301,6 +330,18 @@ struct BotArchivedChatsDrawer: View {
         Label("Delete…", image: .trash)
       }
       .disabled(!online)
+    }
+  }
+
+  private func loadEarlier() {
+    loading = true
+    Task {
+      defer { loading = false }
+      do {
+        try await host.loadEarlierArchivedChats(botId: botId)
+      } catch {
+        failure = host.words(for: error)
+      }
     }
   }
 

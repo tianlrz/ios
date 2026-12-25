@@ -20,6 +20,17 @@ extension HostClient {
     }
   }
 
+  /// Reads archived chats older than `before` (`bots.chats`). Only a computer whose views say
+  /// they left some out is asked.
+  public func archivedBotChats(_ botId: String, before: BotPageCursor) async throws -> BotChatsResult {
+    try await call("bots.chats", ["botId": .string(botId), "archived": true, "before": before.wire])
+  }
+
+  /// Reads a Bot's requests older than `before` (`bots.requests`).
+  public func olderBotRequests(_ botId: String, before: BotPageCursor) async throws -> BotRequestsResult {
+    try await call("bots.requests", ["botId": .string(botId), "before": before.wire])
+  }
+
   /// Reads per-Bot pin state kept beside the Bots' definitions (`bots.groups`).
   /// Older hosts without `bots.groups` return an empty state.
   public func botGroups() async throws -> BotGroupsState {

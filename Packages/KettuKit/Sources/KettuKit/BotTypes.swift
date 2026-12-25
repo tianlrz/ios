@@ -1154,6 +1154,8 @@ public struct BotView: Codable, Hashable, Sendable, Identifiable {
   public var defaultChatId: String?
   /// Bot 下的全部持久对话（平权动态默认，当前默认对话排在首位）。
   public var chats: [BotChat]?
+  /// What `chats` leaves out; nil from a computer that sends every chat.
+  public var chatPage: BotChatPage?
   /// 新建对话的默认权限级别。
   public var chatLevel: BotGrantLevel?
   /// 通知开关配置。
@@ -1301,6 +1303,7 @@ public struct BotView: Codable, Hashable, Sendable, Identifiable {
     mainSessionId = try c.decodeIfPresent(String.self, forKey: .mainSessionId)
     defaultChatId = try c.decodeIfPresent(String.self, forKey: .defaultChatId)
     chats = try? c.decodeIfPresent([BotChat].self, forKey: .chats)
+    chatPage = try? c.decodeIfPresent(BotChatPage.self, forKey: .chatPage)
     chatLevel = try? c.decodeIfPresent(BotGrantLevel.self, forKey: .chatLevel)
     notify = try? c.decodeIfPresent(BotNotify.self, forKey: .notify)
     collab = try? c.decodeIfPresent(BotCollab.self, forKey: .collab)
@@ -2428,13 +2431,19 @@ public struct BotList: Codable, Hashable, Sendable {
   public var bots: [BotView]
   public var requests: [BotRequest]
   public var channels: [BotChannelView]
+  /// Where each Bot's requests go on past those sent; nil from a computer that sends them all.
+  public var olderRequests: [String: BotPageCursor]?
 
   public static let empty = BotList(bots: [], requests: [], channels: [])
 
-  public init(bots: [BotView], requests: [BotRequest], channels: [BotChannelView] = []) {
+  public init(
+    bots: [BotView], requests: [BotRequest], channels: [BotChannelView] = [],
+    olderRequests: [String: BotPageCursor]? = nil
+  ) {
     self.bots = bots
     self.requests = requests
     self.channels = channels
+    self.olderRequests = olderRequests
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2442,6 +2451,7 @@ public struct BotList: Codable, Hashable, Sendable {
     bots = try c.decodeIfPresent([BotView].self, forKey: .bots) ?? []
     requests = try c.decodeIfPresent([BotRequest].self, forKey: .requests) ?? []
     channels = try c.decodeIfPresent([BotChannelView].self, forKey: .channels) ?? []
+    olderRequests = try? c.decodeIfPresent([String: BotPageCursor].self, forKey: .olderRequests)
   }
 }
 

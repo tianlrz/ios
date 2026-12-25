@@ -50,6 +50,7 @@ struct BotWorkRecordView: View {
   @State private var byChat = false
   @State private var source: Source?
   @State private var opened: String?
+  @State private var loading = false
   @State private var failure: String?
 
   private var online: Bool { host.state.isConnected }
@@ -69,6 +70,24 @@ struct BotWorkRecordView: View {
         || [request.title, request.projectName, request.summary ?? ""].contains {
           $0.localizedCaseInsensitiveContains(words)
         }
+    }
+  }
+
+  /// Whether the computer holds older records this view would show.
+  private var more: Bool {
+    guard let older = host.olderBotRequests[bot.id] else { return false }
+    return !week || older.at >= Date.now.timeIntervalSince1970 * 1000 - 7 * 24 * 3_600_000
+  }
+
+  private func loadEarlier() {
+    loading = true
+    Task {
+      defer { loading = false }
+      do {
+        try await host.loadEarlierBotRequests(botId: bot.id)
+      } catch {
+        failure = host.words(for: error)
+      }
     }
   }
 
@@ -102,6 +121,12 @@ struct BotWorkRecordView: View {
         .foregroundStyle(Palette.ink3)
         .botRow(top: 6, bottom: 0)
       }
+      if more && (!query.isEmpty || notDoneOnly || source != nil) {
+        Text("Searches only the loaded records.")
+          .font(Typography.scaled(13, relativeTo: .footnote))
+          .foregroundStyle(Palette.ink3)
+          .botRow(top: 6, bottom: 0)
+      }
       if rows.isEmpty {
         BotDetailEmptyStage(icon: .history, title: empty).botRow()
       } else if byChat {
@@ -114,6 +139,10 @@ struct BotWorkRecordView: View {
           BotListHeader(title: Text(verbatim: BotV2Labels.doneDayTitle(group.dayStartMs)), count: group.requests.count)
           ForEach(group.requests) { row($0) }
         }
+      }
+      if more {
+        BotLoadEarlierButton(loading: loading, online: online, action: loadEarlier)
+          .botRow()
       }
     }
     .botList()

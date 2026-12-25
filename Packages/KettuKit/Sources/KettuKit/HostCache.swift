@@ -14,6 +14,11 @@ public struct HostCache: Sendable {
   /// The host's Bots, dispatch requests, and installed plugin Bot channels.
   public private(set) var bots: [String: BotView] = [:]
   public private(set) var botRequests: [String: BotRequest] = [:]
+  /// Where each Bot's requests go on past those here.
+  public private(set) var olderBotRequests: [String: BotPageCursor] = [:]
+  /// The same as the list had it, and the requests read since, neither of which is saved.
+  private(set) var listedOlderRequests: [String: BotPageCursor] = [:]
+  private(set) var pagedRequestIds: Set<String> = []
   public private(set) var botChannels: [BotChannelView] = []
   /// Bots pinned on this host (`BotGroupsState.pins`), kept beside the Bots' definitions.
   public private(set) var botPins: [String: BotPin] = [:]
@@ -327,13 +332,33 @@ public struct HostCache: Sendable {
     known.insert(.bots)
     var nextBots: [String: BotView] = [:]
     for bot in list.bots {
-      nextBots[bot.id] = reconcileIncomingBot(bot, startedAtEpoch: startedAtEpoch)
+      nextBots[bot.id] = reconcileIncomingBot(bot, startedAtEpoch: startedAtEpoch).keepingChats(of: bots[bot.id])
     }
     bots = nextBots
     botRequests = Dictionary(list.requests.map { ($0.id, $0) }) { _, last in last }
     botChannels = list.channels
+    olderBotRequests = list.olderRequests ?? [:]
+    listedOlderRequests = olderBotRequests
+    pagedRequestIds = []
     listAnswered(.bots)
     pendingCreatedBotChats = pendingCreatedBotChats.filter { bots[$0.key] != nil }
+  }
+
+  /// Takes a page of archived chats read from `from` (`bots.chats`).
+  public mutating func addArchivedChats(_ result: BotChatsResult, to botId: String, from: BotPageCursor) {
+    guard let bot = bots[botId] else { return }
+    bots[botId] = bot.addingArchivedChats(result, from: from)
+  }
+
+  /// Takes a page of requests read from `from` (`bots.requests`), unless the list was read again
+  /// meanwhile and starts elsewhere.
+  public mutating func addRequests(_ result: BotRequestsResult, to botId: String, from: BotPageCursor) {
+    guard olderBotRequests[botId] == from else { return }
+    for request in result.requests where botRequests[request.id] == nil {
+      botRequests[request.id] = request
+      pagedRequestIds.insert(request.id)
+    }
+    olderBotRequests[botId] = result.before
   }
 
   /// Records the Bot snapshot returned by `bots.newChat`, ensuring the newly created chat slot
@@ -381,7 +406,7 @@ public struct HostCache: Sendable {
       )
     }
     pendingCreatedBotChats[normalizedBot.id] = retained.isEmpty ? nil : retained
-    bots[normalizedBot.id] = normalizedBot
+    bots[normalizedBot.id] = normalizedBot.keepingChats(of: bots[normalizedBot.id])
   }
 
   /// Applies an authoritative local Bot mutation response (such as send, archive, delete, restore,
@@ -405,13 +430,13 @@ public struct HostCache: Sendable {
       }
       pendingCreatedBotChats[bot.id] = retained.isEmpty ? nil : retained
     }
-    bots[bot.id] = bot
+    bots[bot.id] = bot.keepingChats(of: bots[bot.id])
   }
 
   /// Applies a single Bot snapshot fetched via `bots.get`, reconciling against any newly created
   /// empty chats if `startedAtEpoch` predates the local mutation.
   public mutating func applyBotSnapshot(_ bot: BotView, startedAtEpoch: Int? = nil) {
-    bots[bot.id] = reconcileIncomingBot(bot, startedAtEpoch: startedAtEpoch)
+    bots[bot.id] = reconcileIncomingBot(bot, startedAtEpoch: startedAtEpoch).keepingChats(of: bots[bot.id])
   }
 
   private static func botChatFreshness(_ bot: BotView) -> Double {
@@ -755,13 +780,16 @@ public struct HostCache: Sendable {
       dropSteps { $0 == id }
     case .botChanged(let bot):
       sinceAsked[.bots]?.record(.bot(bot.id), event)
-      bots[bot.id] = reconcileIncomingBot(bot, startedAtEpoch: nil)
+      bots[bot.id] = reconcileIncomingBot(bot, startedAtEpoch: nil).keepingChats(of: bots[bot.id])
     case .botRemoved(let id):
       sinceAsked[.bots]?.record(.bot(id), event)
       bots[id] = nil
       botPins[id] = nil
       pendingCreatedBotChats[id] = nil
+      pagedRequestIds.subtract(botRequests.values.filter { $0.botId == id }.map(\.id))
       botRequests = botRequests.filter { $0.value.botId != id }
+      olderBotRequests[id] = nil
+      listedOlderRequests[id] = nil
       botMemoryProposals[id] = nil
     case .botRequest(let request):
       sinceAsked[.bots]?.record(.botRequest(request.id), event)

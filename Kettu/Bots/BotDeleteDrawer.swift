@@ -47,7 +47,10 @@ struct BotDeleteDrawer: View {
         Section("Deleted") {
           bulletRow(
             icon: .xCircle, color: Palette.danger,
-            text: String(counted: "All ^[\(bot.allChats.count) chat](inflect: true) with \(bot.name)"))
+            text: String(
+              counted:
+                "All ^[\(bot.chatPage.map { $0.open.total + $0.archived.total } ?? bot.allChats.count) chat](inflect: true) with \(bot.name)"
+            ))
           bulletRow(
             icon: .xCircle, color: Palette.danger,
             text: String(counted: "^[\(bot.memoryCount) shared memory entry](inflect: true)"))

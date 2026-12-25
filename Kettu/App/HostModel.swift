@@ -58,6 +58,8 @@ final class HostModel: Identifiable {
   /// Last published Bot snapshot by id, used to diff changed Bots into `botById`.
   @ObservationIgnored private var publishedBotsById: [String: BotView] = [:]
   private(set) var botRequests: [BotRequest] = []
+  /// Where each Bot's requests go on past those here.
+  private(set) var olderBotRequests: [String: BotPageCursor] = [:]
   /// Each request by its id, and by the session that works on it, observed on its own for the
   /// references in a thread.
   @ObservationIgnored private let botRequestById = ObservedByKey<String, BotRequest>()
@@ -330,6 +332,7 @@ final class HostModel: Identifiable {
         app?.retryDeferredBotShares()
       }
     }
+    if olderBotRequests != cache.olderBotRequests { olderBotRequests = cache.olderBotRequests }
     let nextBotRequests = cache.botRequests.values.sorted { $0.updatedAt > $1.updatedAt }
     if botRequests != nextBotRequests {
       let before = botRequests
@@ -1581,6 +1584,20 @@ final class HostModel: Identifiable {
       }
       throw error
     }
+  }
+
+  /// Reads the next page of the Bot's archived chats; nothing when the view left none out.
+  func loadEarlierArchivedChats(botId: String) async throws {
+    guard let before = cache.bots[botId]?.chatPage?.archived.before else { return }
+    let result = try await client.archivedBotChats(botId, before: before)
+    cache.addArchivedChats(result, to: botId, from: before)
+    saveLists()
+  }
+
+  /// Reads the next page of the Bot's requests for its work record.
+  func loadEarlierBotRequests(botId: String) async throws {
+    guard let before = cache.olderBotRequests[botId] else { return }
+    cache.addRequests(try await client.olderBotRequests(botId, before: before), to: botId, from: before)
   }
 
   /// Restores an archived Bot chat optimistically, reconciling with the host snapshot or rolling back on failure.
