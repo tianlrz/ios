@@ -258,6 +258,7 @@ struct MainView: View {
     } message: {
       Text(app.hosts.compactMap(\.actionError).first ?? "")
     }
+    .modifier(MarketUpdateReportAlert())
   }
 }
 

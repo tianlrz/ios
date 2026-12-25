@@ -224,6 +224,8 @@ final class MarketplaceModel {
   var accountError: String? { accountState.error }
   var published: MarketPublished?
   var publishedError: String?
+  /// What the last "Update all" could not do by itself, until the user has read it.
+  var updateReport: MarketUpdateReport?
   /// A server added by hand and what its sign-in check found, for the sheet that follows Add.
   var added: AddedServer?
   /// Servers added here whose browser sign-in finishes on the computer, by id.
@@ -560,37 +562,54 @@ final class MarketplaceModel {
     return names
   }
 
-  /// Updates every installed plugin, skill, MCP server and workflow that has an available update.
+  /// Updates every installed plugin, skill, MCP server, workflow and theme that has an available
+  /// update. What failed or has to be looked at first goes to `updateReport`.
   func updateAll() async {
     guard !busy.contains("update-all") else { return }
     busy.insert("update-all")
     defer { busy.remove("update-all") }
 
-    var updatedCount = 0
+    var report = MarketUpdateReport()
     for plugin in kettuPlugins.installed {
       guard plugin.held == nil, case .kettu(let listingId) = plugin.source,
         communityInstalled?.standings[listingId]?.update(from: plugin.contents.version) != nil
       else { continue }
-      await checkPluginUpdate(plugin)
-      updatedCount += 1
+      report.add(await checkPluginUpdate(plugin, quiet: true), name: pluginName(plugin))
     }
     for skill in kept?.skills ?? [] {
       if update(forKept: skill.id, version: skill.version) != nil {
-        await updateCommunitySkill(skill)
-        updatedCount += 1
+        report.add(await updateCommunitySkill(skill, quiet: true), name: MarketText.title(skill.name))
       } else if skillUpdates[skill.id]?.hasUpdate == true {
-        if let reloaded = try? await host.client.reloadSkill(skill.id) {
-          try? await saveSkills((kept?.skills ?? []).map { $0.id == reloaded.id ? reloaded : $0 })
-          updatedCount += 1
+        do {
+          let reloaded = try await host.client.reloadSkill(skill.id)
+          try await saveSkills((kept?.skills ?? []).map { $0.id == reloaded.id ? reloaded : $0 })
+          report.add(.updated, name: MarketText.title(skill.name))
+        } catch {
+          report.add(.failed(error.localizedDescription), name: MarketText.title(skill.name))
         }
       }
+    }
+    for server in kept?.mcp ?? [] {
+      guard let listingId = CommunityIds.listing(of: server.id),
+        update(forKept: server.id, version: server.version) != nil
+      else { continue }
+      report.add(await updateInBulk(server, listingId: listingId), name: server.title)
     }
     for entry in WorkflowLibrary.of(host).entries {
       if case .community(let listingId, let version, _, _)? = entry.origin,
         communityInstalled?.standings[listingId]?.update(from: version) != nil
       {
-        if await addCommunityWorkflow(listingId, name: entry.shownName, update: true, approve: true) != nil {
-          updatedCount += 1
+        do {
+          let added = try await host.client.addCommunityWorkflow(listingId, approve: true)
+          WorkflowLibrary.of(host).keep(added)
+          // The computer never approves a new version by itself: it waits on the workflow's page.
+          if added.approval == .approved, case .community(_, let now, _, _)? = added.origin, now != version {
+            report.add(.updated, name: entry.shownName)
+          } else {
+            report.add(.needsReview, name: entry.shownName)
+          }
+        } catch {
+          report.add(.failed(error.localizedDescription), name: entry.shownName)
         }
       }
     }
@@ -599,18 +618,40 @@ final class MarketplaceModel {
         communityInstalled?.standings[market.listingId]?.update(from: market.version) != nil
       {
         let wasActive = ThemeStore.shared.selectedId == theme.id
-        if let response = try? await ThemeStore.shared.installMarketplace(
-          listingId: market.listingId, on: host, update: true, use: wasActive),
-          response.status == "installed"
-        {
-          updatedCount += 1
+        do {
+          let response = try await ThemeStore.shared.installMarketplace(
+            listingId: market.listingId, on: host, update: true, use: wasActive)
+          switch response.status {
+          case "installed": report.add(.updated, name: theme.theme.name)
+          case "conflict": report.add(.needsReview, name: theme.theme.name)
+          default:
+            let reason = response.error.map(ThemeStore.describeError) ?? String(localized: "Install failed.")
+            report.add(.failed(reason), name: theme.theme.name)
+          }
+        } catch {
+          report.add(.failed(error.localizedDescription), name: theme.theme.name)
         }
       }
     }
     await checkSkillUpdates()
     await loadCommunityInstalled(refresh: true)
-    if updatedCount > 0 {
-      show(String(counted: "Updated ^[\(updatedCount) item](inflect: true)."))
+    if report.needsAttention {
+      updateReport = report
+    } else if report.updated > 0 {
+      show(String(counted: "Updated ^[\(report.updated) item](inflect: true)."))
+    }
+  }
+
+  /// A server's new version as "Update all" takes it: applied when it runs what the installed one
+  /// does and asks for nothing, else left for the user to look at on its page.
+  private func updateInBulk(_ server: MarketServer, listingId: String) async -> MarketUpdateOutcome {
+    do {
+      guard case .listed(_, let next?, _) = try await host.client.communityListing(listingId),
+        !McpUpdateReview.isNeeded(from: server.spec, to: next.spec)
+      else { return .needsReview }
+      return await updateCommunityServer(server, to: next, quiet: true)
+    } catch {
+      return .failed(error.localizedDescription)
     }
   }
 

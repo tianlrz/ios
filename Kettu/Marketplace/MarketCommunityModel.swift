@@ -410,8 +410,11 @@ extension MarketplaceModel {
   }
 
   /// A skill from a listing at the listing's version, keeping its agents and switch.
-  func updateCommunitySkill(_ kept: MarketSkill) async {
-    guard let listing = CommunityIds.listing(of: kept.id), !busy.contains("community:\(listing)") else { return }
+  @discardableResult
+  func updateCommunitySkill(_ kept: MarketSkill, quiet: Bool = false) async -> MarketUpdateOutcome {
+    guard let listing = CommunityIds.listing(of: kept.id), !busy.contains("community:\(listing)") else {
+      return .skipped
+    }
     busy.insert("community:\(listing)")
     defer { busy.remove("community:\(listing)") }
     do {
@@ -420,10 +423,14 @@ extension MarketplaceModel {
       skill.on = kept.on
       try await saveSkills((self.kept?.skills ?? []).map { $0.id == kept.id ? skill : $0 })
       await loadCommunityInstalled(refresh: true)
-      show(String(localized: "\(MarketText.title(skill.name)) updated to \(skill.version ?? "")."))
+      if !quiet { show(String(localized: "\(MarketText.title(skill.name)) updated to \(skill.version ?? "").")) }
+      return .updated
     } catch {
-      show(
-        String(localized: "Couldn't update \(MarketText.title(kept.name)): \(error.localizedDescription)"), ok: false)
+      if !quiet {
+        show(
+          String(localized: "Couldn't update \(MarketText.title(kept.name)): \(error.localizedDescription)"), ok: false)
+      }
+      return .failed(error.localizedDescription)
     }
   }
 
@@ -462,7 +469,10 @@ extension MarketplaceModel {
 
   /// A kept server from a listing, moved to what the listing now runs, keeping its choices; values
   /// for its environment go to the key store.
-  func updateCommunityServer(_ kept: MarketServer, to server: CatalogServer, values: [String: String] = [:]) async {
+  @discardableResult
+  func updateCommunityServer(
+    _ kept: MarketServer, to server: CatalogServer, values: [String: String] = [:], quiet: Bool = false
+  ) async -> MarketUpdateOutcome {
     do {
       try await saveServers(
         (self.kept?.mcp ?? []).map {
@@ -476,9 +486,13 @@ extension MarketplaceModel {
       await loadCommunityInstalled(refresh: true)
       let filled = values.filter { !$0.value.isEmpty }
       if !filled.isEmpty { keys = try await host.client.setMarketKeys(serverId: kept.id, values: filled) }
-      show(String(localized: "\(server.title) updated to \(server.version)."))
+      if !quiet { show(String(localized: "\(server.title) updated to \(server.version).")) }
+      return .updated
     } catch {
-      show(String(localized: "Couldn't update \(kept.title): \(error.localizedDescription)"), ok: false)
+      if !quiet {
+        show(String(localized: "Couldn't update \(kept.title): \(error.localizedDescription)"), ok: false)
+      }
+      return .failed(error.localizedDescription)
     }
   }
 

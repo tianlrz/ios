@@ -225,6 +225,38 @@ struct MarketFleet {
   }
 }
 
+/// Says what "Update all" could not do, in an alert that stays until it is read.
+struct MarketUpdateReportAlert: ViewModifier {
+  @Environment(AppModel.self) private var app
+
+  func body(content: Content) -> some View {
+    let models = app.hosts.map(MarketplaceModel.of).filter { $0.updateReport != nil }
+    content.alert(
+      "Update all",
+      isPresented: Binding(get: { !models.isEmpty }, set: { _ in models.forEach { $0.updateReport = nil } })
+    ) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(verbatim: models.compactMap(words).joined(separator: "\n\n"))
+    }
+  }
+
+  private func words(_ model: MarketplaceModel) -> String? {
+    guard let report = model.updateReport else { return nil }
+    var lines: [String] = []
+    if app.hosts.count > 1 { lines.append(model.host.displayName) }
+    if report.updated > 0 { lines.append(String(counted: "Updated ^[\(report.updated) item](inflect: true).")) }
+    for failure in report.failed {
+      lines.append(String(localized: "Couldn't update \(failure.name): \(failure.reason)"))
+    }
+    if !report.needsReview.isEmpty {
+      let names = report.needsReview.formatted(.list(type: .and))
+      lines.append(String(localized: "Not updated yet. Open to review: \(names)"))
+    }
+    return lines.joined(separator: "\n")
+  }
+}
+
 /// A sheet over a page that shows several computers, with the computer it is about.
 struct MarketOpen: Identifiable {
   let model: MarketplaceModel

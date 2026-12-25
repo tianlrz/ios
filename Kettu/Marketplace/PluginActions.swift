@@ -265,9 +265,10 @@ extension MarketplaceModel {
   }
 
   /// Looks for a newer version of one plugin and says what it found.
-  func checkPluginUpdate(_ plugin: InstalledKettuPlugin) async {
+  @discardableResult
+  func checkPluginUpdate(_ plugin: InstalledKettuPlugin, quiet: Bool = false) async -> MarketUpdateOutcome {
     let key = Self.pluginBusy(plugin.id)
-    guard !busy.contains(key) else { return }
+    guard !busy.contains(key) else { return .skipped }
     busy.insert(key)
     defer { busy.remove(key) }
     let name = pluginName(plugin)
@@ -284,19 +285,34 @@ extension MarketplaceModel {
     do {
       let found = try outcome.get()
       let now = found.first { $0.id == plugin.id }
+      let result: MarketUpdateOutcome
+      let words: String
+      var ok = true
+      var changed = false
       if let error = now?.updateError {
-        show(String(localized: "Couldn't check \(name) for an update: \(error)"), ok: false)
+        words = String(localized: "Couldn't check \(name) for an update: \(error)")
+        ok = false
+        result = .failed(error)
       } else if now?.held != nil {
-        show(String(localized: "\(name) has an update that asks for more. Review it to update."))
+        words = String(localized: "\(name) has an update that asks for more. Review it to update.")
+        result = .needsReview
       } else if let now, now.revision != plugin.revision {
-        show(String(localized: "\(name) updated to \(now.contents.version ?? "")."))
-        await loadKept()
+        words = String(localized: "\(name) updated to \(now.contents.version ?? "").")
+        changed = true
+        result = .updated
       } else {
-        show(String(localized: "\(name) is up to date."))
+        words = String(localized: "\(name) is up to date.")
+        result = .skipped
       }
+      if !quiet { show(words, ok: ok) }
+      if changed { await loadKept() }
       await loadCommunityInstalled(refresh: true)
+      return result
     } catch {
-      show(String(localized: "Couldn't check \(name) for an update: \(error.localizedDescription)"), ok: false)
+      if !quiet {
+        show(String(localized: "Couldn't check \(name) for an update: \(error.localizedDescription)"), ok: false)
+      }
+      return .failed(error.localizedDescription)
     }
   }
 

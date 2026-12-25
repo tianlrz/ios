@@ -10212,6 +10212,16 @@
         }
       }
     },
+    "Not updated yet. Open to review: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未更新，需要打开查看：%@"
+          }
+        }
+      }
+    },
     "Reply here and the step goes on.": {
       "localizations": {
         "zh-Hans": {

@@ -118,6 +118,18 @@ struct McpServerPage: View {
         PluginOriginSection(model: model, plugin: plugin)
       }
 
+      if let listingId = CommunityIds.listing(of: server.id),
+        let newer = model.update(forKept: server.id, version: server.version)
+      {
+        Section {
+          NavigationLink {
+            CommunityItemPage(model: model, listingId: listingId, name: server.title)
+          } label: {
+            Label("Update to \(newer)", image: .download)
+          }
+        }
+      }
+
       whoCanUseSection(server)
 
       toolsSection(server, changes: toolChanges)
