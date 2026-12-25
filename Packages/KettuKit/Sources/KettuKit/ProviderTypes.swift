@@ -176,12 +176,16 @@ public struct ProviderModel: Codable, Hashable, Sendable, Identifiable {
   public var source: ProviderModelSource
   public var missingUpstream: Bool?
   public var userModified: Bool?
+  /// Fields this version does not model (such as `isNew`, `newSince`, `missingSince`, `contextFilled`,
+  /// `priceCleared`, `onlyTicked`, `edits`, `reported`, and future keys), preserved verbatim across round-trip saves.
+  public var rest: JSONObject
 
   public init(
     id: String, name: String? = nil, contextWindow: Int? = nil, maxOutputTokens: Int? = nil,
     reasoning: Bool? = nil, reasoningLevels: [String]? = nil, protocols: [ProviderProtocol]? = nil,
     price: ModelPrice? = nil, enabled: Bool = true, recommended: Bool? = nil,
-    source: ProviderModelSource = .custom, missingUpstream: Bool? = nil, userModified: Bool? = nil
+    source: ProviderModelSource = .custom, missingUpstream: Bool? = nil, userModified: Bool? = nil,
+    rest: JSONObject = [:]
   ) {
     self.id = id
     self.name = name
@@ -196,53 +200,53 @@ public struct ProviderModel: Codable, Hashable, Sendable, Identifiable {
     self.source = source
     self.missingUpstream = missingUpstream
     self.userModified = userModified
+    self.rest = rest
   }
 
-  private enum CodingKeys: String, CodingKey {
-    case id, name, contextWindow, maxOutputTokens, reasoning, reasoningLevels, protocols
-    case price, enabled, recommended, source, missingUpstream, userModified
-  }
+  private static let modeled: Set<String> = [
+    "id", "name", "contextWindow", "maxOutputTokens", "reasoning", "reasoningLevels", "protocols",
+    "price", "enabled", "recommended", "source", "missingUpstream", "userModified",
+  ]
 
   public init(from decoder: any Decoder) throws {
-    let c = try decoder.container(keyedBy: CodingKeys.self)
-    id = try c.decode(String.self, forKey: .id)
-    name = try c.decodeIfPresent(String.self, forKey: .name)
-    contextWindow = try c.decodeIfPresent(Int.self, forKey: .contextWindow)
-    maxOutputTokens = try c.decodeIfPresent(Int.self, forKey: .maxOutputTokens)
-    reasoning = try c.decodeIfPresent(Bool.self, forKey: .reasoning)
-    reasoningLevels = try c.decodeIfPresent([String].self, forKey: .reasoningLevels)
-    protocols = try c.decodeIfPresent([ProviderProtocol].self, forKey: .protocols)
-    price = try c.decodeIfPresent(ModelPrice.self, forKey: .price)
-    enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
-    recommended = try c.decodeIfPresent(Bool.self, forKey: .recommended)
-    source = try c.decodeIfPresent(ProviderModelSource.self, forKey: .source) ?? .custom
-    missingUpstream = try c.decodeIfPresent(Bool.self, forKey: .missingUpstream)
-    userModified = try c.decodeIfPresent(Bool.self, forKey: .userModified)
+    let all = try JSONValue(from: decoder)
+    guard let object = all.objectValue else {
+      throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a model"))
+    }
+    func field<T: Decodable>(_ key: String) throws -> T { try (object[key] ?? .null).decode() }
+    id = try field("id")
+    name = try field("name")
+    contextWindow = try field("contextWindow")
+    maxOutputTokens = try field("maxOutputTokens")
+    reasoning = try field("reasoning")
+    reasoningLevels = try field("reasoningLevels")
+    protocols = try field("protocols")
+    price = try field("price")
+    enabled = (try field("enabled") as Bool?) ?? true
+    recommended = try field("recommended")
+    source = (try field("source") as ProviderModelSource?) ?? .custom
+    missingUpstream = try field("missingUpstream")
+    userModified = try field("userModified")
+    rest = object.filter { !Self.modeled.contains($0.key) }
   }
 
+  // Keep explicit `contextWindow: null` and `price: null` while preserving unmodeled keys in `rest`.
   public func encode(to encoder: any Encoder) throws {
-    var c = encoder.container(keyedBy: CodingKeys.self)
-    try c.encode(id, forKey: .id)
-    try c.encodeIfPresent(name, forKey: .name)
-    if let contextWindow {
-      try c.encode(contextWindow, forKey: .contextWindow)
-    } else {
-      try c.encodeNil(forKey: .contextWindow)
-    }
-    try c.encodeIfPresent(maxOutputTokens, forKey: .maxOutputTokens)
-    try c.encodeIfPresent(reasoning, forKey: .reasoning)
-    try c.encodeIfPresent(reasoningLevels, forKey: .reasoningLevels)
-    try c.encodeIfPresent(protocols, forKey: .protocols)
-    if let price {
-      try c.encode(price, forKey: .price)
-    } else {
-      try c.encodeNil(forKey: .price)
-    }
-    try c.encode(enabled, forKey: .enabled)
-    try c.encodeIfPresent(recommended, forKey: .recommended)
-    try c.encode(source, forKey: .source)
-    try c.encodeIfPresent(missingUpstream, forKey: .missingUpstream)
-    try c.encodeIfPresent(userModified, forKey: .userModified)
+    var object = rest
+    object["id"] = .string(id)
+    if let name { object["name"] = .string(name) }
+    object["contextWindow"] = contextWindow.map(JSONValue.int) ?? .null
+    if let maxOutputTokens { object["maxOutputTokens"] = .int(maxOutputTokens) }
+    if let reasoning { object["reasoning"] = .bool(reasoning) }
+    if let reasoningLevels { object["reasoningLevels"] = .array(reasoningLevels.map(JSONValue.string)) }
+    if let protocols { object["protocols"] = try JSONValue(encoding: protocols) }
+    object["price"] = try price.map { try JSONValue(encoding: $0) } ?? .null
+    object["enabled"] = .bool(enabled)
+    if let recommended { object["recommended"] = .bool(recommended) }
+    object["source"] = .string(source.rawValue)
+    if let missingUpstream { object["missingUpstream"] = .bool(missingUpstream) }
+    if let userModified { object["userModified"] = .bool(userModified) }
+    try JSONValue.object(object).encode(to: encoder)
   }
 
   public var displayName: String {

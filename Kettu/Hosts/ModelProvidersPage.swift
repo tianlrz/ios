@@ -707,6 +707,7 @@ private struct ProviderModelDrawer: View {
     change { models in
       guard let index = models.firstIndex(where: { $0.id == model.id }) else { return }
       models[index].contextWindow = size
+      models[index].rest.removeValue(forKey: "contextFilled")
       models[index].userModified = true
     }
   }
