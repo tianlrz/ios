@@ -10182,6 +10182,36 @@
         }
       }
     },
+    "Couldn't read the calls": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取调用记录"
+          }
+        }
+      }
+    },
+    "Couldn't read the logs": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取日志"
+          }
+        }
+      }
+    },
+    "Couldn't refresh. Showing the last read.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新失败，显示的是上次读到的内容。"
+          }
+        }
+      }
+    },
     "Goes to %@ after this turn": {
       "localizations": {
         "zh-Hans": {

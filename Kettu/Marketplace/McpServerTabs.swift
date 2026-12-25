@@ -157,7 +157,7 @@ struct McpToolsTab: View {
 
 // MARK: Calls
 
-private enum CallRange: String, CaseIterable, Hashable {
+private nonisolated enum CallRange: String, CaseIterable, Hashable, Sendable {
   case hour, day, week, month
 
   var seconds: Double {
@@ -188,11 +188,27 @@ struct McpCallsTab: View {
   @State private var failed = false
   @State private var range: CallRange = .day
   @State private var query = ""
-  @State private var calls: [McpCallRecord]?
-  @State private var failedCount: Int?
+  @State private var list = PolledList<Question, McpCallRecord>()
+  @State private var attempt = 0
   @State private var opened: Double?
 
   private var host: HostModel { model.host }
+
+  /// What the list on screen answers.
+  private nonisolated struct Question: Hashable, Sendable {
+    var serverId: String
+    var failed: Bool
+    var range: CallRange
+    var query: String
+  }
+
+  private var question: Question {
+    Question(
+      serverId: server.id, failed: failed, range: range, query: query.trimmingCharacters(in: .whitespaces))
+  }
+
+  private var calls: [McpCallRecord]? { list.items(for: question) }
+  private var failedCount: Int? { calls?.filter { $0.result != "ok" }.count }
 
   var body: some View {
     Section {
@@ -229,6 +245,12 @@ struct McpCallsTab: View {
       .formBareRow()
     }
     .listSectionSpacing(12)
+    if let error = list.error(for: question) {
+      McpReadFailed(
+        title: calls == nil ? Text("Couldn't read the calls") : Text("Couldn't refresh. Showing the last read."),
+        error: error
+      ) { attempt += 1 }
+    }
     if let calls {
       if calls.isEmpty {
         Section {
@@ -242,7 +264,7 @@ struct McpCallsTab: View {
           Text(verbatim: group.title)
         }
       }
-    } else {
+    } else if list.error(for: question) == nil {
       Section { FormLoadingRow() }
     }
     Section {
@@ -251,24 +273,28 @@ struct McpCallsTab: View {
         Text("Calls are kept for 30 days. What was sent and returned stays in the session.")
       }
     }
-    .task(id: "\(failed)\(range)\(query)") {
+    .task(id: ReadTask(question: question, attempt: attempt)) {
       while !Task.isCancelled {
-        await read()
+        await read(question)
         try? await Task.sleep(for: .seconds(5))
       }
     }
   }
 
-  private func read() async {
-    let since = (Date.now.timeIntervalSince1970 - range.seconds) * 1000
-    let needle = query.trimmingCharacters(in: .whitespaces)
-    let read = try? await host.client.mcpCalls(
-      serverId: server.id, failed: failed, since: since, query: needle.isEmpty ? nil : needle)
-    calls = read ?? []
-    if failed {
-      failedCount = calls?.count
-    } else {
-      failedCount = calls?.filter { $0.result != "ok" }.count
+  private nonisolated struct ReadTask: Hashable, Sendable {
+    var question: Question
+    var attempt: Int
+  }
+
+  private func read(_ question: Question) async {
+    let since = (Date.now.timeIntervalSince1970 - question.range.seconds) * 1000
+    do {
+      let read = try await host.client.mcpCalls(
+        serverId: question.serverId, failed: question.failed, since: since,
+        query: question.query.isEmpty ? nil : question.query)
+      if !Task.isCancelled { list.succeed(read, for: question) }
+    } catch {
+      if !Task.isCancelled, let words = host.words(for: error) { list.fail(words, for: question) }
     }
   }
 
@@ -407,19 +433,45 @@ struct McpCallsTab: View {
   }
 }
 
+/// A read that failed, with the way to try it again.
+private struct McpReadFailed: View {
+  let title: Text
+  let error: String
+  let retry: () -> Void
+
+  var body: some View {
+    Section {
+      VStack(alignment: .leading, spacing: 2) {
+        title.foregroundStyle(Palette.ink)
+        Text(verbatim: error).foregroundStyle(Palette.ink3)
+      }
+      .font(Typography.scaled(14, relativeTo: .subheadline))
+      Button("Try again", action: retry)
+    }
+  }
+}
+
 // MARK: Logs
 
 /// A command server's error output, per process, the last 1 MB of each, its keys masked.
 struct McpLogsTab: View {
   let model: MarketplaceModel
   let server: MarketServer
-  @State private var logs: [McpServerLog]?
+  @State private var list = PolledList<String, McpServerLog>()
+  @State private var attempt = 0
   @State private var chosen: String?
 
   private var host: HostModel { model.host }
 
   var body: some View {
+    let logs = list.items(for: server.id)
     Group {
+      if let error = list.error(for: server.id) {
+        McpReadFailed(
+          title: logs == nil ? Text("Couldn't read the logs") : Text("Couldn't refresh. Showing the last read."),
+          error: error
+        ) { attempt += 1 }
+      }
       if let logs {
         if let log = logs.first(where: { $0.instance == chosen }) ?? logs.last {
           Section {
@@ -456,15 +508,24 @@ struct McpLogsTab: View {
               .font(Typography.scaled(14, relativeTo: .subheadline)).foregroundStyle(Palette.ink3)
           }
         }
-      } else {
+      } else if list.error(for: server.id) == nil {
         Section { FormLoadingRow() }
       }
     }
-    .task(id: server.id) {
+    .task(id: "\(server.id) \(attempt)") {
       while !Task.isCancelled {
-        logs = (try? await host.client.mcpLogs(server.id)) ?? []
+        await read(server.id)
         try? await Task.sleep(for: .seconds(5))
       }
+    }
+  }
+
+  private func read(_ serverId: String) async {
+    do {
+      let read = try await host.client.mcpLogs(serverId)
+      if !Task.isCancelled { list.succeed(read, for: serverId) }
+    } catch {
+      if !Task.isCancelled, let words = host.words(for: error) { list.fail(words, for: serverId) }
     }
   }
 
