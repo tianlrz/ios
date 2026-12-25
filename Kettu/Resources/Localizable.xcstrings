@@ -10182,6 +10182,54 @@
         }
       }
     },
+    "Archive %lld sessions?": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archive %lld session?"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Archive %lld sessions?"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归档 %lld 个会话？"
+          }
+        }
+      }
+    },
+    "Archive only selected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只归档所选"
+          }
+        }
+      }
+    },
+    "Archiving stops what these sessions are running, and Undo does not bring it back.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归档会停掉这些会话里正在运行的内容，撤销也找不回来。"
+          }
+        }
+      }
+    },
     "Goes to %@ after this turn": {
       "localizations": {
         "zh-Hans": {
@@ -10268,6 +10316,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "上次运行结束后补跑一次。"
+          }
+        }
+      }
+    },
+    "Still running:": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还在运行："
           }
         }
       }

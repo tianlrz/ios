@@ -151,6 +151,41 @@ extension AppModel {
   }
 }
 
+/// A session in an archive confirm sheet, with what it runs.
+struct ArchiveSessionRow: View {
+  let host: HostModel
+  let session: SessionSummary
+  let work: RunningWork?
+
+  var body: some View {
+    HStack(spacing: 10) {
+      Bubble(size: 24) { AgentMark(session.agentId, size: 13) }
+        .overlay(alignment: .bottomTrailing) {
+          if session.working { TypingBadge(live: true).scaleEffect(0.8).offset(x: 6, y: 4) }
+        }
+      VStack(alignment: .leading, spacing: 1) {
+        Text(verbatim: session.shownTitle).font(Typography.scaled(15, relativeTo: .subheadline))
+          .foregroundStyle(Palette.ink).lineLimit(1)
+        line.font(Typography.scaled(12.5, relativeTo: .caption)).foregroundStyle(Palette.ink3).lineLimit(1)
+      }
+      Spacer(minLength: 0)
+    }
+    .frame(minHeight: 52)
+  }
+
+  /// "Running pnpm bench", "Running", or "Idle · finished 4 min ago".
+  private var line: Text {
+    if let command = work?.commands.first {
+      return Text("Running \(Text(verbatim: command).font(Typography.mono(12.5, relativeTo: .caption)))")
+    }
+    if session.working || work?.turn == true { return Text("Running") }
+    let updatedAt = host.clock.local(session.updatedAt)
+    if Date.now.timeIntervalSince1970 * 1000 - updatedAt < 60_000 { return Text("Idle") }
+    let ago = RelativeTime.short(updatedAt)
+    return Text("Idle · finished \(ago) ago")
+  }
+}
+
 /// Archives a session and leaves what hangs under it in the list, with Undo. A host before 0.1.13
 /// takes no choice and archives the whole tree.
 @MainActor func archiveOnly(app: AppModel, host: HostModel, summary: SessionSummary) {
@@ -279,7 +314,7 @@ struct ArchiveSheet: View {
         .padding(.top, 14)
       VStack(spacing: 0) {
         ForEach(Array(ask.kids.enumerated()), id: \.element.id) { index, kid in
-          kidRow(kid)
+          ArchiveSessionRow(host: ask.host, session: kid, work: work[kid.id])
             .overlay(alignment: .top) {
               if index > 0 { Rectangle().fill(Palette.line).frame(height: 0.5) }
             }
@@ -325,33 +360,5 @@ struct ArchiveSheet: View {
       guard let found = try? await ask.host.client.runningWork(ids) else { return }
       work = Dictionary(found.map { ($0.sessionId, $0) }, uniquingKeysWith: { a, _ in a })
     }
-  }
-
-  private func kidRow(_ kid: SessionSummary) -> some View {
-    HStack(spacing: 10) {
-      Bubble(size: 24) { AgentMark(kid.agentId, size: 13) }
-        .overlay(alignment: .bottomTrailing) {
-          if kid.working { TypingBadge(live: true).scaleEffect(0.8).offset(x: 6, y: 4) }
-        }
-      VStack(alignment: .leading, spacing: 1) {
-        Text(verbatim: kid.shownTitle).font(Typography.scaled(15, relativeTo: .subheadline))
-          .foregroundStyle(Palette.ink).lineLimit(1)
-        line(kid).font(Typography.scaled(12.5, relativeTo: .caption)).foregroundStyle(Palette.ink3).lineLimit(1)
-      }
-      Spacer(minLength: 0)
-    }
-    .frame(minHeight: 52)
-  }
-
-  /// "Running pnpm bench", "Running", or "Idle · finished 4 min ago".
-  private func line(_ kid: SessionSummary) -> Text {
-    if let command = work[kid.id]?.commands.first {
-      return Text("Running \(Text(verbatim: command).font(Typography.mono(12.5, relativeTo: .caption)))")
-    }
-    if kid.working || work[kid.id]?.turn == true { return Text("Running") }
-    let updatedAt = ask.host.clock.local(kid.updatedAt)
-    if Date.now.timeIntervalSince1970 * 1000 - updatedAt < 60_000 { return Text("Idle") }
-    let ago = RelativeTime.short(updatedAt)
-    return Text("Idle · finished \(ago) ago")
   }
 }
