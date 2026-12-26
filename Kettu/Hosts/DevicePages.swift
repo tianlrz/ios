@@ -56,6 +56,9 @@ struct DevicePage: View {
   @Environment(AppModel.self) private var app
   @Environment(\.dismiss) private var dismiss
   @State private var activity: [DeviceActivity]?
+  /// Why the last read failed; what was read before stays.
+  @State private var activityFailure: String?
+  @State private var attempt = 0
   @State private var renaming = false
   @State private var confirm: Confirmation?
   @State private var failure: String?
@@ -96,7 +99,14 @@ struct DevicePage: View {
         }
       }
     }
-    .task(id: deviceId) { activity = (try? await host.client.deviceActivity(deviceId)) ?? activity ?? [] }
+    .task(id: "\(attempt) \(deviceId)") {
+      do {
+        activity = try await host.client.deviceActivity(deviceId)
+        activityFailure = nil
+      } catch {
+        activityFailure = host.words(for: error) ?? activityFailure
+      }
+    }
   }
 
   private func facts(_ device: PairedDevice) -> some View {
@@ -127,6 +137,12 @@ struct DevicePage: View {
 
   private var lately: some View {
     Section {
+      if let activityFailure {
+        ActivityFailure(reason: activityFailure, outOfDate: activity != nil) {
+          self.activityFailure = nil
+          attempt += 1
+        }
+      }
       if let activity {
         if activity.isEmpty { Text("Nothing in the last 30 days.").foregroundStyle(Palette.ink3) }
         ForEach(Array(activity.prefix(6).enumerated()), id: \.offset) { _, event in
@@ -137,7 +153,7 @@ struct DevicePage: View {
             LabeledContent("Everything") { Text(activity.count, format: .number) }
           }
         }
-      } else {
+      } else if activityFailure == nil {
         FormLoadingRow()
       }
     } header: {
@@ -262,20 +278,49 @@ private struct ActivityRow: View {
   }
 }
 
+/// A history that couldn't be read, which is not an empty one, with another try.
+private struct ActivityFailure: View {
+  let reason: String
+  /// Rows from an earlier read are shown below.
+  let outOfDate: Bool
+  let retry: () -> Void
+
+  var body: some View {
+    VStack(spacing: 10) {
+      (outOfDate
+        ? Text("Couldn't refresh, so this may be out of date: \(reason)")
+        : Text("Couldn't read the activity: \(reason)"))
+        .font(Typography.facts).foregroundStyle(Palette.dangerStrong).multilineTextAlignment(.center)
+      Button("Retry", action: retry)
+        .buttonStyle(.secondary(.small, pill: true))
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, 8)
+  }
+}
+
 /// Everything a device did in the last 30 days, newest first.
 struct DeviceActivityPage: View {
   let host: HostModel
   let deviceId: String
   @State private var activity: [DeviceActivity]?
+  @State private var activityFailure: String?
+  @State private var attempt = 0
 
   var body: some View {
     Form {
       Section {
+        if let activityFailure {
+          ActivityFailure(reason: activityFailure, outOfDate: activity != nil) {
+            self.activityFailure = nil
+            attempt += 1
+          }
+        }
         if let activity {
           ForEach(Array(activity.enumerated()), id: \.offset) { _, event in
             ActivityRow(event: event, host: host)
           }
-        } else {
+        } else if activityFailure == nil {
           FormLoadingRow()
         }
       } footer: {
@@ -285,7 +330,14 @@ struct DeviceActivityPage: View {
       }
     }
     .formPage(Text("Last 30 days"), computer: host)
-    .task { activity = try? await host.client.deviceActivity(deviceId) }
+    .task(id: attempt) {
+      do {
+        activity = try await host.client.deviceActivity(deviceId)
+        activityFailure = nil
+      } catch {
+        activityFailure = host.words(for: error) ?? activityFailure
+      }
+    }
   }
 }
 
