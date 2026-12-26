@@ -10328,6 +10328,16 @@
         }
       }
     },
+    "This file no longer has uncommitted changes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个文件已经没有未提交的改动了。"
+          }
+        }
+      }
+    },
     "Waiting for its Bot": {
       "localizations": {
         "zh-Hans": {

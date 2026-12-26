@@ -86,6 +86,14 @@ final class DiffSet {
     case binary
     case tooLarge
     case failed(String)
+
+    /// Something read, which can stay on screen while it is read again.
+    var isAnswer: Bool {
+      switch self {
+      case .ready, .binary, .tooLarge: true
+      case .loading, .failed: false
+      }
+    }
   }
 
   let host: HostModel
@@ -93,7 +101,10 @@ final class DiffSet {
   /// The commit compared with its first parent; nil for what is not committed.
   let commit: CommitSummary?
   var files: [ChangedFile] = []
-  private(set) var diffs: [String: Diff] = [:]
+  private var reads = PathReads<Diff>()
+  var diffs: [String: Diff] { reads.values }
+  /// Counts the file lists taken, so a page showing a file knows to read it again.
+  private(set) var generation = 0
   /// The hidden lines shown again, by file: a hunk's index for the lines above it, or the number
   /// of hunks for those below the last.
   var revealed: [String: Set<Int>] = [:]
@@ -108,8 +119,9 @@ final class DiffSet {
 
   func replace(_ files: [ChangedFile]) {
     self.files = files
-    diffs = [:]
-    revealed = [:]
+    reads.refresh(keeping: Set(files.map(\.path)))
+    revealed = revealed.filter { diffs[$0.key] != nil }
+    generation += 1
     loaded = true
   }
 
@@ -124,26 +136,31 @@ final class DiffSet {
     }
   }
 
-  /// Reads a file's diff unless it is read or being read.
+  /// Reads a file's diff unless it is read or being read, and again after a newer file list.
   func open(_ file: ChangedFile) {
-    if diffs[file.path] == nil { Task { await load(file) } }
+    if reads.isDue(file.path) { Task { await load(file) } }
   }
 
   func load(_ file: ChangedFile) async {
-    diffs[file.path] = .loading
+    let read = reads.begin(file.path, placeholder: .loading, keeps: \.isAnswer)
+    // A task of its own: the page that asked going away must not cut the read short.
+    await Task {
+      let diff = await diff(of: file)
+      // The lines shown again were counted in the diff this one replaces.
+      if reads.finish(file.path, read, with: diff) { revealed[file.path] = nil }
+    }.value
+  }
+
+  /// Nil for a read given up.
+  private func diff(of file: ChangedFile) async -> Diff? {
     do {
       let diff = try await host.client.fileDiff(projectPath, path: file.path, oldPath: file.oldPath, ref: commit?.oid)
-      if diff.binary {
-        diffs[file.path] = .binary
-      } else if diff.tooLarge {
-        diffs[file.path] = .tooLarge
-      } else {
-        // Comparing and coloring a long file takes a while, so it happens off the main thread.
-        diffs[file.path] = .ready(await Task.detached(priority: .userInitiated) { DiffDocument(diff) }.value)
-      }
+      if diff.binary { return .binary }
+      if diff.tooLarge { return .tooLarge }
+      // Comparing and coloring a long file takes a while, so it happens off the main thread.
+      return .ready(await Task.detached(priority: .userInitiated) { DiffDocument(diff) }.value)
     } catch {
-      // Given up as the page went: read again when it is opened next.
-      diffs[file.path] = host.words(for: error).map(Diff.failed)
+      return host.words(for: error).map(Diff.failed)
     }
   }
 

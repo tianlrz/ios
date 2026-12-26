@@ -22,7 +22,11 @@ struct DiffPage: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         summary
-        if let file { DiffBody(changes: changes, file: file) }
+        if let file {
+          DiffBody(changes: changes, file: file)
+        } else {
+          DiffNote(text: Text("This file no longer has uncommitted changes."))
+        }
       }
       .padding(.bottom, 24)
     }
@@ -47,6 +51,7 @@ struct DiffPage: View {
       }
     }
     .onChange(of: path, initial: true) { if let file { changes.open(file) } }
+    .onChange(of: changes.generation) { if let file { changes.open(file) } }
     .sensoryFeedback(.selection, trigger: path)
   }
 
@@ -128,17 +133,22 @@ private struct DiffBody: View {
         changes.reveal($0, in: file.path)
       }
     case .binary:
-      message(Text("A binary file's change is not shown."))
+      DiffNote(text: Text("A binary file's change is not shown."))
     case .tooLarge:
-      message(Text("One side of this change is over 1 MB, so it is only described here."))
+      DiffNote(text: Text("One side of this change is over 1 MB, so it is only described here."))
     case .failed(let text):
-      message(Text(verbatim: String(localized: "Couldn't show this change") + ": " + text))
+      DiffNote(text: Text(verbatim: String(localized: "Couldn't show this change") + ": " + text))
     case .loading, nil:
       ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 60)
     }
   }
+}
 
-  private func message(_ text: Text) -> some View {
+/// What stands where a diff would, when there is none to show.
+private struct DiffNote: View {
+  let text: Text
+
+  var body: some View {
     text
       .font(.subheadline)
       .foregroundStyle(.secondary)
