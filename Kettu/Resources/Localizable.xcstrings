@@ -10182,6 +10182,36 @@
         }
       }
     },
+    "Couldn't read the comments: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取评论：%@"
+          }
+        }
+      }
+    },
+    "Couldn't read the version history: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取版本历史：%@"
+          }
+        }
+      }
+    },
+    "Couldn't refresh, so this may be out of date: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新失败，下面的内容可能不是最新的：%@"
+          }
+        }
+      }
+    },
     "Goes to %@ after this turn": {
       "localizations": {
         "zh-Hans": {

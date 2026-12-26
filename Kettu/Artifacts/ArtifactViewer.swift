@@ -42,12 +42,16 @@ final class ArtifactViewerModel {
   private(set) var listsRead = false
   private(set) var shown: Shown?
   private(set) var versions: [VersionSummary] = []
+  /// Why the last read of the history failed; what was read before stays.
+  private(set) var versionsFailure: String?
   /// An earlier version to show instead of the latest.
   private(set) var picked: Int?
   /// The sessions using it, from the host's activity; nil until the host says.
   private(set) var sessions: [ArtifactSession]?
   /// Its comment threads, oldest first; nil until read.
   private(set) var threads: [CommentThread]?
+  /// Why the last read of the threads failed; what was read before stays.
+  private(set) var threadsFailure: String?
   /// Whether the host publishes artifacts, and what it published.
   private(set) var publishes = false
   private(set) var sharing: SharingStatus?
@@ -199,7 +203,22 @@ final class ArtifactViewerModel {
   }
 
   func loadComments() async {
-    threads = (try? await host.client.artifactComments(id)) ?? threads
+    do {
+      threads = try await host.client.artifactComments(id)
+      threadsFailure = nil
+    } catch {
+      threadsFailure = host.words(for: error) ?? threadsFailure
+    }
+  }
+
+  func retryComments() async {
+    threadsFailure = nil
+    await loadComments()
+  }
+
+  func retryVersions() async {
+    versionsFailure = nil
+    await loadVersions()
   }
 
   /// Its page on Kettu, when it is published there.
@@ -318,7 +337,12 @@ final class ArtifactViewerModel {
   }
 
   private func loadVersions() async {
-    versions = (try? await host.client.artifactVersions(id)) ?? versions
+    do {
+      versions = try await host.client.artifactVersions(id)
+      versionsFailure = nil
+    } catch {
+      versionsFailure = host.words(for: error) ?? versionsFailure
+    }
   }
 
   func pick(_ version: Int?) async {

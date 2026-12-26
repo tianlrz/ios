@@ -1,6 +1,22 @@
 import KettuKit
 import SwiftUI
 
+/// What a drawer couldn't read, which is not the same as there being none, with another try.
+private struct DrawerReadFailure: View {
+  let text: Text
+  let retry: () -> Void
+
+  var body: some View {
+    VStack(spacing: 10) {
+      text.font(Typography.facts).foregroundStyle(Palette.dangerStrong).multilineTextAlignment(.center)
+      Button("Retry", action: retry)
+        .buttonStyle(.secondary(.small, pill: true))
+    }
+    .frame(maxWidth: .infinity)
+    .padding(24)
+  }
+}
+
 // MARK: Versions
 
 /// The version history, newest first, at half height, so the version tapped shows on the page above
@@ -16,6 +32,18 @@ struct VersionsSheet: View {
       if let note { DrawerNote(note) }
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
+          if let reason = model.versionsFailure {
+            DrawerReadFailure(
+              text: model.versions.isEmpty
+                ? Text("Couldn't read the version history: \(reason)")
+                : Text("Couldn't refresh, so this may be out of date: \(reason)")
+            ) {
+              Task { await model.retryVersions() }
+            }
+          } else if model.versions.isEmpty {
+            // An artifact has a version at least, so none yet means they are still being read.
+            ProgressView().frame(maxWidth: .infinity).padding(.top, 30)
+          }
           ForEach(model.versions) { version in
             Button {
               Task { await model.pick(version.version) }
@@ -203,8 +231,17 @@ struct CommentsSheet: View {
       header
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
+          if let reason = model.threadsFailure {
+            DrawerReadFailure(
+              text: model.threads == nil
+                ? Text("Couldn't read the comments: \(reason)")
+                : Text("Couldn't refresh, so this may be out of date: \(reason)")
+            ) {
+              Task { await model.retryComments() }
+            }
+          }
           if model.threads == nil {
-            ProgressView().frame(maxWidth: .infinity).padding(.top, 30)
+            if model.threadsFailure == nil { ProgressView().frame(maxWidth: .infinity).padding(.top, 30) }
           } else if threads.isEmpty {
             Text("No comments yet. Leave one on the page, and send it to an agent when you are ready.")
               .font(Typography.scaled(15, relativeTo: .subheadline))
