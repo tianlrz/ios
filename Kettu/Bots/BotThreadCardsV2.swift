@@ -522,6 +522,12 @@ struct BotChannelReplyCard: View {
   @State private var editing = false
   @State private var busy = false
   @State private var failure: String?
+  @State private var discarding = false
+
+  private var draft: ChannelReplyDraft? { model.replyDrafts[entry.replyId] }
+  private var unavailable: Bool { busy || draft?.sending == true || !model.host.state.isConnected }
+  /// The changed text not sent yet: the card shows it, and its Send sends it.
+  private var changes: String? { draft?.changes(from: entry.body) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -548,7 +554,7 @@ struct BotChannelReplyCard: View {
         }
       }
 
-      Text(verbatim: entry.body)
+      Text(verbatim: changes ?? entry.body)
         .font(Typography.scaled(14, relativeTo: .callout))
         .foregroundStyle(Palette.ink)
         .padding(10)
@@ -561,24 +567,53 @@ struct BotChannelReplyCard: View {
           .foregroundStyle(Palette.ink3)
       }
 
+      if let error = entry.error, !error.isEmpty {
+        ReplyProblem(Text(verbatim: error))
+      }
+
+      if let draft, changes != nil {
+        if draft.tooLong {
+          ReplyProblem(Text("Too long to send: \(draft.length) of at most \(ChannelReplyDraft.limit) characters."))
+        }
+        Text("Edited, not sent yet")
+          .font(Typography.scaled(11.5, relativeTo: .caption2))
+          .foregroundStyle(Palette.ink3)
+      }
+
       HStack(spacing: 8) {
         Button("Send") {
-          submit(send: true, customText: nil)
+          if changes == nil {
+            submit(send: true)
+          } else {
+            Task { _ = await sendDraft() }
+          }
         }
         .buttonStyle(.secondary(.regular, fill: true))
-        .disabled(busy || !model.host.state.isConnected)
+        .disabled(unavailable || (changes != nil && draft?.canSend(connected: true) != true))
 
         Button("Edit") {
+          if draft == nil { model.replyDrafts[entry.replyId] = ChannelReplyDraft(entry.body) }
           editing = true
         }
         .buttonStyle(.secondary(.regular, fill: true))
-        .disabled(busy || !model.host.state.isConnected)
+        .disabled(busy || (draft == nil && !model.host.state.isConnected))
 
         Button("Keep in Kettu") {
-          submit(send: false, customText: nil)
+          // What is kept is the reply as written, so changes are let go only when asked.
+          if changes == nil {
+            submit(send: false)
+          } else {
+            discarding = true
+          }
         }
         .buttonStyle(.quiet(.regular, fill: true))
-        .disabled(busy || !model.host.state.isConnected)
+        .disabled(unavailable)
+      }
+      .alert("Discard your changes?", isPresented: $discarding) {
+        Button("Discard changes", role: .destructive) { submit(send: false) }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text("Keep in Kettu keeps the reply as it was written.")
       }
     }
     .padding(13)
@@ -587,42 +622,99 @@ struct BotChannelReplyCard: View {
       RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.attRing, lineWidth: 0.8)
     }
     .drawer(isPresented: $editing) {
-      BotReplyEditor(text: entry.body) { submit(send: true, customText: $0) }
+      BotReplyEditor(model: model, replyId: entry.replyId, text: draft?.text ?? entry.body, send: sendDraft)
     }
     .failureAlert($failure)
   }
 
-  private func submit(send: Bool, customText: String?) {
+  private func submit(send: Bool) {
     busy = true
     Task {
       defer { busy = false }
       do {
         _ = try await model.host.answerBotChannelReply(
-          botId: entry.botId, replyId: entry.replyId, sendToChannel: send, text: customText)
+          botId: entry.botId, replyId: entry.replyId, sendToChannel: send, text: nil)
+        model.replyDrafts[entry.replyId] = nil
       } catch {
         failure = model.host.words(for: error)
       }
     }
   }
+
+  /// Sends the changed reply, and says whether it went. When it did not, the draft stays with why;
+  /// with the editor already put away, an alert says it.
+  private func sendDraft() async -> Bool {
+    let id = entry.replyId
+    guard var draft, draft.canSend(connected: model.host.state.isConnected) else { return false }
+    draft.send()
+    model.replyDrafts[id] = draft
+    do {
+      _ = try await model.host.answerBotChannelReply(
+        botId: entry.botId, replyId: id, sendToChannel: true, text: draft.text)
+      model.replyDrafts[id] = nil
+      return true
+    } catch {
+      let reason = model.host.words(for: error)
+      model.replyDrafts[id]?.failed(reason)
+      if !editing { failure = reason }
+      return false
+    }
+  }
 }
 
-/// A reply changed before it goes to the group.
+/// Why a reply did not go, or cannot.
+private struct ReplyProblem: View {
+  let text: Text
+  init(_ text: Text) { self.text = text }
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      Image(icon: .alert).font(Typography.icon(13))
+      text.fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 0)
+    }
+    .font(Typography.scaled(12.5, relativeTo: .caption))
+    .foregroundStyle(Palette.danger)
+  }
+}
+
+/// A reply changed before it goes to the group. It stays open until the computer takes the reply;
+/// closing it keeps what was typed.
 private struct BotReplyEditor: View {
+  let model: SessionModel
+  let replyId: String
   @State var text: String
-  let send: (String) -> Void
+  let send: () async -> Bool
   @Environment(\.putAway) private var putAway
 
   var body: some View {
+    let draft = model.replyDrafts[replyId]
+    let connected = model.host.state.isConnected
     VStack(spacing: 0) {
       DrawerBar(title: Text("Edit reply")) {
         Button("Send") {
-          send(text)
-          putAway()
+          Task {
+            if await send() { putAway() }
+          }
         }
         .fontWeight(.semibold)
-        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .disabled(draft?.canSend(connected: connected) != true)
+        .opacity(draft?.canSend(connected: connected) == true ? 1 : 0.35)
       }
+      Group {
+        if let draft, draft.tooLong {
+          ReplyProblem(Text("Too long to send: \(draft.length) of at most \(ChannelReplyDraft.limit) characters."))
+        } else if !connected {
+          ReplyProblem(Text("\(model.host.displayName) is offline."))
+        } else if let failure = draft?.failure {
+          ReplyProblem(Text(verbatim: failure))
+        }
+      }
+      .padding(.horizontal, 18)
+      .padding(.bottom, 8)
       TextEditor(text: $text)
+        .disabled(draft?.sending == true)
+        .onChange(of: text) { model.replyDrafts[replyId]?.text = text }
         .font(Typography.scaled(16, relativeTo: .body))
         .scrollContentBackground(.hidden)
         .padding(10)

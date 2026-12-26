@@ -144,6 +144,8 @@ final class SessionModel {
   /// up the earlier conversation first.
   var switchOptions: [String: ConfigValue] = [:]
   var switchSummarize = false
+  /// The group replies being changed, by reply id, each kept until the computer takes it.
+  var replyDrafts: [String: ChannelReplyDraft] = [:]
   /// A held agent switch sent to the host, waiting for the session event to confirm it before
   /// draining another held message.
   @ObservationIgnored private var awaitingHeldSwitch: SessionDraft.Held.Switch?

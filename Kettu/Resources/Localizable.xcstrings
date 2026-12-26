@@ -10182,6 +10182,36 @@
         }
       }
     },
+    "Discard changes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放弃改动"
+          }
+        }
+      }
+    },
+    "Discard your changes?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放弃改动？"
+          }
+        }
+      }
+    },
+    "Edited, not sent yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已修改，尚未发出"
+          }
+        }
+      }
+    },
     "Goes to %@ after this turn": {
       "localizations": {
         "zh-Hans": {
@@ -10198,6 +10228,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢复连接后发给 %@"
+          }
+        }
+      }
+    },
+    "Keep in Kettu keeps the reply as it was written.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“仅保留在 Kettu”保留的是原文。"
           }
         }
       }
@@ -10324,6 +10364,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "主目录不是项目，这个终端开在了 %@。"
+          }
+        }
+      }
+    },
+    "Too long to send: %lld of at most %lld characters.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容过长，无法发送：当前 %1$lld 个字符，上限 %2$lld 个。"
           }
         }
       }
