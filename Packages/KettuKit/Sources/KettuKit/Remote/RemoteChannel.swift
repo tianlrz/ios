@@ -128,6 +128,8 @@ public actor RemoteChannel: HostChannel {
     public var maxBackoff: Duration = .seconds(30)
     /// How long a host of version 2 keeps the device session after its connection drops.
     public var resume: Duration = .seconds(60)
+    /// How long terminal typing waits for a new connection before it is dropped.
+    public var inputHold: Duration = TerminalTyping.hold
     /// The same for a drop while the app is in the background, as the hosts keep it from then on.
     public var backgroundResume: Duration = .seconds(300)
     /// How long an acknowledgement waits for more messages to cover.
@@ -1041,6 +1043,7 @@ public actor RemoteChannel: HostChannel {
         say(session.reach, always: true)
         setState(.connected)
         finishPairing()
+        giveUpTyping(calls.keys.sorted(), read: welcome.resumed ?? 0, moved: resumed && move != nil)
         let again = resumed ? resending(after: welcome.resumed ?? 0) : []
         let waiting = (again + queued).sorted()
         queued = []
@@ -2263,9 +2266,28 @@ public actor RemoteChannel: HostChannel {
 
   private func flushQueued() {
     guard session != nil, !holdsRequests, !queued.isEmpty else { return }
+    giveUpTyping(queued, read: 0, moved: false)
     let waiting = queued
     queued = []
     for id in waiting { send(id) }
+  }
+
+  /// Fails the terminal input among `ids` that waited too long to go on over a new connection; the
+  /// host had read the requests up to `read`.
+  private func giveUpTyping(_ ids: [Int], read: Int, moved: Bool) {
+    let now = ContinuousClock.now
+    for id in ids {
+      guard let call = calls[id],
+        TerminalTyping.gaveUp(
+          call.method, asked: call.asked, now: now, read: call.wire.map { $0 <= read } ?? false, moved: moved,
+          hold: timing.inputHold)
+      else { continue }
+      if let wire = call.wire { inFlight[wire] = nil }
+      finish(
+        id,
+        .failure(
+          HostRequestError(code: TerminalTyping.droppedCode, message: Self.text("Typing waited too long to be sent."))))
+    }
   }
 
   /// After a move that got no welcome, asks the host to go on with the session on its connection:

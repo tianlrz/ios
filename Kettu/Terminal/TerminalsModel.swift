@@ -42,6 +42,18 @@ final class TerminalsModel {
   private(set) var loaded = false
   private(set) var creating = false
   var error: String?
+  /// Typing was given up with a lost connection. Kept apart from `error`, which a reload clears.
+  private(set) var lostTyping = false
+  /// What the sheet says went wrong.
+  var notice: String? {
+    if let error { return error }
+    guard lostTyping else { return nil }
+    return String(
+      localized: """
+        Some of what you typed may not have reached the computer, and it wasn't sent again. Check the terminal \
+        before typing it again.
+        """)
+  }
   /// A link a terminal's output asked to open, waiting for the user to confirm.
   var link: URL?
 
@@ -129,6 +141,18 @@ final class TerminalsModel {
     loaded = false
     portEnded = false
     error = nil
+    lostTyping = false
+  }
+
+  func dismissNotice() {
+    error = nil
+    lostTyping = false
+  }
+
+  /// Typing failed and what was behind it was dropped.
+  func typingFailed(_ error: any Error) {
+    failed(error, quietly: true)
+    if TerminalTyping.lost(error) { lostTyping = true }
   }
 
   /// Reads the list again; a terminal the screen knew that the host lost is kept as stale, and a
@@ -168,6 +192,7 @@ final class TerminalsModel {
   func failed(_ error: any Error, quietly: Bool = false) {
     let code = (error as? HostRequestError)?.code
     if code == "host_restarted" { portEnded = true }
+    if code == TerminalTyping.droppedCode { return lostTyping = true }
     // The sheet closes and says why.
     if code == "terminal_not_allowed" || quietly { return }
     self.error = FailureWords.of(error)
@@ -334,8 +359,7 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
   let view: LockableTerminalView
   private let client: TerminalClient
   private weak var model: TerminalsModel?
-  private let inputs: AsyncStream<String>.Continuation
-  private let sender: Task<Void, Never>
+  private var typing = TerminalTyping()
   /// Joins the host's replay with the output that follows it.
   private var output = TerminalOutput()
   private var pendingOutput = ""
@@ -351,19 +375,6 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
     self.id = id
     self.client = client
     self.model = model
-    let (stream, continuation) = AsyncStream<String>.makeStream()
-    inputs = continuation
-    sender = Task { [weak model] in
-      // One at a time, so keys arrive in the order they were typed.
-      for await data in stream {
-        await model?.reopenIfNeeded()
-        do {
-          try await client.input(id, data: data)
-        } catch {
-          model?.failed(error, quietly: true)
-        }
-      }
-    }
     let options = TerminalOptions(
       cursorStyle: UIAccessibility.isReduceMotionEnabled ? .steadyBlock : .blinkBlock,
       scrollback: TerminalFlow.scrollback)
@@ -392,8 +403,6 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
   }
 
   isolated deinit {
-    inputs.finish()
-    sender.cancel()
     flushTask?.cancel()
     resizeTask?.cancel()
     observers.forEach(NotificationCenter.default.removeObserver)
@@ -545,7 +554,19 @@ final class TerminalSession: NSObject, TerminalViewDelegate {
 
   func send(source: TerminalView, data: ArraySlice<UInt8>) {
     guard model?.canType == true else { return }
-    inputs.yield(String(decoding: data, as: UTF8.self))
+    if typing.type(String(decoding: data, as: UTF8.self)) { Task { await sendTyped() } }
+  }
+
+  private func sendTyped() async {
+    while let data = typing.next() {
+      await model?.reopenIfNeeded()
+      do {
+        try await client.input(id, data: data)
+      } catch {
+        typing.drop()
+        model?.typingFailed(error)
+      }
+    }
   }
 
   func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {

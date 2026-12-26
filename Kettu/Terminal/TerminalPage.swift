@@ -314,11 +314,12 @@ struct TerminalPage: View {
       Text("\(closing.map(model.name) ?? "") is still running. Closing the tab ends it.")
     }
     .alert(
-      "Something went wrong", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })
+      "Something went wrong",
+      isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.dismissNotice() } })
     ) {
       Button("OK", role: .cancel) {}
     } message: {
-      Text(model.error ?? "")
+      Text(model.notice ?? "")
     }
   }
 

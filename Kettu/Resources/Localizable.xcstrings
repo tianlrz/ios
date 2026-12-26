@@ -10272,6 +10272,16 @@
         }
       }
     },
+    "Some of what you typed may not have reached the computer, and it wasn't sent again. Check the terminal before typing it again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有些输入可能没有传到电脑，也不会再补发。重新输入前请先看一下终端。"
+          }
+        }
+      }
+    },
     "Still waiting for the computer": {
       "localizations": {
         "zh-Hans": {
@@ -10324,6 +10334,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "主目录不是项目，这个终端开在了 %@。"
+          }
+        }
+      }
+    },
+    "Typing waited too long to be sent.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入等待太久，没有发送。"
           }
         }
       }
