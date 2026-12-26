@@ -54,6 +54,13 @@ struct NewSessionView: View {
   @State private var pageHeight: CGFloat = 0
   @State private var openingHeight: CGFloat = 0
   @State private var composerHeight: CGFloat = 0
+  /// The message box and its field alone, which say how much the field may take at large text.
+  @State private var boxHeight: CGFloat = 0
+  @State private var fieldHeight: CGFloat = 0
+  /// The height the page is given, which a message box too tall for it cannot push up as it does
+  /// `pageHeight`.
+  @State private var roomHeight: CGFloat = 0
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var keyboard = KeyboardInsetObserver()
   /// The pictures and files for the first message, added on the host they were picked for.
   @State private var drafts: DraftAttachments?
@@ -309,6 +316,12 @@ struct NewSessionView: View {
     } action: { height in
       if GeometrySafety.valueChangedMeaningfully(from: pageHeight, to: height) { pageHeight = height }
     }
+    .frame(minHeight: 0, maxHeight: .infinity, alignment: .bottom)
+    .onGeometryChange(for: CGFloat.self) {
+      GeometrySafety.nonNegativeFinite($0.size.height)
+    } action: {
+      roomHeight = $0
+    }
     .ignoresSafeArea(.keyboard, edges: .bottom)
     .background { KeyboardInsetAnchor(observer: keyboard).ignoresSafeArea() }
     .animation(.easeOut(duration: 0.2), value: isEmpty)
@@ -320,6 +333,13 @@ struct NewSessionView: View {
   private var lift: CGFloat {
     guard wide, !keyboard.isVisible, pageHeight > 0 else { return 0 }
     return max(0, (pageHeight - openingHeight - composerHeight) / 2)
+  }
+
+  /// At the accessibility sizes a few lines are taller than the room over the keyboard, so the field
+  /// gets what the rest of the message box leaves of it.
+  private var fieldRoom: CGFloat? {
+    guard dynamicTypeSize.isAccessibilitySize, roomHeight > 0, boxHeight > 0, fieldHeight > 0 else { return nil }
+    return max(0, roomHeight - keyboard.bottomInset - (boxHeight - fieldHeight) - 8)
   }
 
   /// What the page shows over the composer: the workflow's steps, why nothing can start yet, or
@@ -607,6 +627,11 @@ struct NewSessionView: View {
     }
     .typing($focused)
     .keyboardAway(while: choosingAgent || choosingProject || choosingWorktree, focused: $focused)
+    .onGeometryChange(for: CGFloat.self) {
+      GeometrySafety.nonNegativeFinite($0.size.height)
+    } action: {
+      boxHeight = $0
+    }
   }
 
   private func heldNotice(_ owner: HostModel) -> some View {
@@ -628,7 +653,7 @@ struct NewSessionView: View {
     let matches = slashMatches
     return PlainTextEditor(
       placeholder: workflow == nil ? "Describe a task…" : "What should it build?", text: $prompt,
-      lines: pageHeight > 0 && pageHeight < 720 ? 1...4 : 2...6, isFocused: $focused,
+      lines: pageHeight > 0 && pageHeight < 720 ? 1...4 : 2...6, maxHeight: fieldRoom, isFocused: $focused,
       onKey: { key in
         let slash = activeSlash
         let matches = slashMatches
@@ -658,6 +683,11 @@ struct NewSessionView: View {
       canSubmit: canStart,
       onSubmit: start
     )
+    .onGeometryChange(for: CGFloat.self) {
+      GeometrySafety.nonNegativeFinite($0.size.height)
+    } action: {
+      fieldHeight = $0
+    }
     .onChange(of: SlashTriggerInput(text: prompt, caret: caret)) { _, input in
       syncSlashPopover(text: input.text, caret: input.caret)
     }

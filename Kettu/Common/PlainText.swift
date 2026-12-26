@@ -18,6 +18,8 @@ struct PlainTextEditor: View {
   let placeholder: LocalizedStringResource
   @Binding var text: String
   var lines: ClosedRange<Int> = 1...8
+  /// The room there is, where `lines` could stand taller than that; the text scrolls inside it.
+  var maxHeight: CGFloat? = nil
   @Binding var isFocused: Bool
   /// A hardware key pressed in the field; true when it was handled, so the field does not insert it.
   var onKey: ((UIKeyboardHIDUsage) -> Bool)?
@@ -67,7 +69,8 @@ struct PlainTextEditor: View {
     let suggestionPreview = PromptSuggestion.previewText(suggestion)
     let suggestionMaxLines = min(PromptSuggestion.maxPreviewLines, lines.upperBound)
     PlainTextView(
-      placeholder: String(shown: placeholder), text: $text, lines: lines, style: style, isFocused: $isFocused,
+      placeholder: String(shown: placeholder), text: $text, lines: lines, maxHeight: maxHeight, style: style,
+      isFocused: $isFocused,
       onKey: onKey, references: references, chips: chips, tinted: tinted, chipTitles: chipTitles, caret: caret,
       moveCaret: moveCaret,
       onPaste: onPaste,
@@ -109,6 +112,7 @@ private struct PlainTextView: UIViewRepresentable {
   let placeholder: String
   @Binding var text: String
   let lines: ClosedRange<Int>
+  let maxHeight: CGFloat?
   let style: UIFont.TextStyle
   @Binding var isFocused: Bool
   let onKey: ((UIKeyboardHIDUsage) -> Bool)?
@@ -260,6 +264,14 @@ private struct PlainTextView: UIViewRepresentable {
   }
 
   func sizeThatFits(_ proposal: ProposedViewSize, uiView view: KeyTextView, context: Context) -> CGSize? {
+    let size = sizeForLines(proposal, view: view, context: context)
+    guard let maxHeight else { return size }
+    // Never less than a line, however little room there is.
+    let line = ceil((view.font ?? Typography.preferred(style)).lineHeight)
+    return CGSize(width: size.width, height: min(size.height, max(maxHeight, line)))
+  }
+
+  private func sizeForLines(_ proposal: ProposedViewSize, view: KeyTextView, context: Context) -> CGSize {
     let coordinator = context.coordinator
     let textNow = view.text ?? ""
     let font = view.font ?? Typography.preferred(style)
