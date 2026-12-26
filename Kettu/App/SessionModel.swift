@@ -174,9 +174,14 @@ final class SessionModel {
   let requestDrafts = RequestDrafts()
   /// The request the dock shows, by its id; the oldest waiting when nil or answered.
   var dockPage: String?
-  /// The dock gave way to the composer for a reply, until the requests change.
+  /// The dock gave way to the composer for a reply, until the requests change. Only the user asks
+  /// for that, to type, so the composer takes the keyboard.
   var replyingInstead = false {
-    didSet { if replyingInstead { dockChosen = nil } }
+    didSet {
+      guard replyingInstead else { return }
+      dockChosen = nil
+      focusComposer = true
+    }
   }
   /// The request the user turned the dock to.
   private(set) var dockChosen: String?

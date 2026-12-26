@@ -777,6 +777,12 @@ struct BotChatView: View {
       },
       onReplyInstead: {
         withAnimation(.easeOut(duration: 0.2)) { messageInstead = true }
+        // To type: the composer takes the keyboard, in the chat or on the empty page.
+        if let resolvedSessionId {
+          host.session(resolvedSessionId).focusComposer = true
+        } else {
+          firstFocused = true
+        }
       }
     )
     .padding(.horizontal, 8)
