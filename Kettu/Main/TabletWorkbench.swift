@@ -249,6 +249,18 @@ struct TabletWorkbenchToggleButton: View {
   }
 }
 
+/// The floating Workbench's rounded card. Docked it cuts nothing off, not even what reaches past the
+/// safe area.
+private nonisolated struct WorkbenchCardShape: Shape {
+  let floating: Bool
+
+  func path(in rect: CGRect) -> Path {
+    floating
+      ? RoundedRectangle(cornerRadius: 22, style: .continuous).path(in: rect)
+      : Path(rect.insetBy(dx: -1000, dy: -1000))
+  }
+}
+
 /// iPad Column 3 (402pt wide in landscape, floating card in portrait / half split):
 /// - For a session: Workbench 3-column tile grid + quick actions, drilling into any `SessionPanelPage`
 ///   with a `<` back button returning to the grid.
@@ -284,17 +296,16 @@ struct TabletWorkbenchColumn: View {
     }
     .background(Palette.desk)
 
-    if floating {
-      content
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
+    // Docking and floating change how it looks and never which view it is.
+    content
+      .clipShape(WorkbenchCardShape(floating: floating))
+      .overlay {
+        if floating {
           RoundedRectangle(cornerRadius: 22, style: .continuous)
             .strokeBorder(Palette.line, lineWidth: 0.5)
         }
-        .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
-    } else {
-      content
-    }
+      }
+      .shadow(color: .black.opacity(floating ? 0.18 : 0), radius: floating ? 24 : 0, y: floating ? 10 : 0)
   }
 
   @ViewBuilder private var header: some View {

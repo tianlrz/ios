@@ -561,6 +561,8 @@ private final class GutterCodeTextView: UITextView {
     keyboardDismissMode = .interactive
     textContainerInset = UIEdgeInsets(top: 10, left: gutterWidth + 8, bottom: 32, right: 12)
     textContainer.lineFragmentPadding = 0
+    // The gutter is drawn here, and a turned or resized window would stretch the old drawing.
+    contentMode = .redraw
   }
 
   func applyCodeTraits(_ traits: UITraitCollection?) {
