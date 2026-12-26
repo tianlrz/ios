@@ -7,6 +7,7 @@ struct PortTunnelsPage: View {
   let host: HostModel
   @State private var ports: [DiscoveredLoopbackPort]?
   @State private var reading = false
+  @State private var readFailure: String?
   @State private var failure: String?
 
   private var admin: HostAdminModel { host.admin }
@@ -66,6 +67,10 @@ struct PortTunnelsPage: View {
             } else if reading {
               FormLoadingRow()
             }
+            if let readFailure {
+              Text("Couldn't read the ports: \(readFailure)").font(.subheadline).foregroundStyle(.secondary)
+              Button("Try again") { Task { await read() } }
+            }
           } header: {
             Text("Listening on \(host.displayName)")
           } footer: {
@@ -85,10 +90,17 @@ struct PortTunnelsPage: View {
   private func read() async {
     guard host.state.isConnected else { return }
     reading = true
+    readFailure = nil
     defer { reading = false }
     await admin.refreshForwardsAndInbox()
     guard admin.settings?.remote.allowUserForwards != false else { return }
-    do { ports = try await admin.listLoopbackPorts() } catch { ports = ports ?? [] }
+    do {
+      ports = try await admin.listLoopbackPorts()
+    } catch is CancellationError {
+      return
+    } catch {
+      readFailure = error.localizedDescription
+    }
   }
 
   private func run(_ action: @escaping () async throws -> Void) {
