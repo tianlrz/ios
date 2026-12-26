@@ -20,12 +20,25 @@ struct SharingSettingsPage: View {
           Text("Kettu\u{2019}s desktop app publishes artifacts, and \(host.displayName) runs Kettu without it.")
         }
         .formBareRow()
-      } else if let status = admin.sharing {
-        if host.cloudEnabled { kettu(status) }
-        published(status)
-        CloudflareSection(host: host, account: status.cloudflare)
       } else {
-        Section { LoadingRow(host: host) }
+        let reason =
+          host.state.isConnected ? admin.sharingFailure ?? (admin.sharing == nil ? admin.readError : nil) : nil
+        if let reason {
+          Section {
+            (admin.sharing == nil
+              ? Text("Couldn't read the sharing settings: \(reason)")
+              : Text("Couldn't refresh, so this may be out of date: \(reason)"))
+              .font(Typography.facts).foregroundStyle(Palette.dangerStrong)
+            Button("Retry") { admin.retrySharing() }
+          }
+        }
+        if let status = admin.sharing {
+          if host.cloudEnabled { kettu(status) }
+          published(status)
+          CloudflareSection(host: host, account: status.cloudflare)
+        } else if reason == nil {
+          Section { LoadingRow(host: host) }
+        }
       }
     }
     .formPage(Text("Sharing"))

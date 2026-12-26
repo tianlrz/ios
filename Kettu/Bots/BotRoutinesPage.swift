@@ -8,22 +8,35 @@ struct BotRoutinesPage: View {
 
   @State private var routines: [Routine]?
   @State private var runs: [String: [RoutineRun]] = [:]
+  /// Why the last read failed; what was read before stays.
+  @State private var failure: String?
+  @State private var attempt = 0
 
   private var online: Bool { host.state.isConnected }
 
   var body: some View {
     Form {
       Section {
+        if let failure, online {
+          (routines == nil
+            ? Text("Couldn't read the routines: \(failure)")
+            : Text("Couldn't refresh, so this may be out of date: \(failure)"))
+            .font(Typography.facts).foregroundStyle(Palette.dangerStrong)
+          Button("Retry") {
+            self.failure = nil
+            attempt += 1
+          }
+        }
         if let routines {
           if routines.isEmpty {
             Text("No routines yet").foregroundStyle(Palette.ink3)
           } else {
             ForEach(routines) { routine in card(routine) }
           }
-        } else if online {
-          FormLoadingRow()
-        } else {
+        } else if !online {
           Text("Shown when \(host.displayName) is back").foregroundStyle(Palette.ink3)
+        } else if failure == nil {
+          FormLoadingRow()
         }
       } footer: {
         FormFootnoteMark {
@@ -36,7 +49,7 @@ struct BotRoutinesPage: View {
       }
     }
     .botPage(Text("Routines"), bot: bot, on: host)
-    .task(id: online) { await read() }
+    .task(id: "\(attempt) \(online)") { await read() }
     .refreshable { await read() }
   }
 
@@ -82,9 +95,16 @@ struct BotRoutinesPage: View {
   }
 
   private func read() async {
-    guard online, let list = try? await host.client.routines() else { return }
-    let mine = list.routines.filter { $0.botId == bot.id }
+    guard online else { return }
+    let mine: [Routine]
+    do {
+      mine = try await host.client.routines().routines.filter { $0.botId == bot.id }
+    } catch {
+      failure = host.words(for: error) ?? failure
+      return
+    }
     routines = mine
+    failure = nil
     for routine in mine {
       if let page = try? await host.client.runs(routine.id) { runs[routine.id] = Array(page.runs.prefix(20)) }
     }

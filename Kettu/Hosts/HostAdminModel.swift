@@ -32,7 +32,9 @@ final class HostAdminModel {
   }
   /// What the host publishes and with which accounts; nil until read, and on a host that
   /// publishes nothing.
-  private(set) var sharing: SharingStatus?
+  private(set) var sharing: SharingStatus? { didSet { if sharing != nil { sharingFailure = nil } } }
+  /// Why the last read of `sharing` failed; what was read before stays.
+  private(set) var sharingFailure: String?
   /// Read-only computer use runtime status of the host; nil until read, when unsupported, or on failure.
   private(set) var computerStatus: ComputerUseStatus?
   /// Whether the last `computer.status` read failed on a host that supports computer use.
@@ -49,7 +51,9 @@ final class HostAdminModel {
   /// Built-in streaming file inbox status & recent items (`inbox.status`).
   private(set) var inbox: HostInboxStatus?
   /// Host E2EE Cloud Sync state (`sync.*`).
-  private(set) var syncState: HostConfigSyncState?
+  private(set) var syncState: HostConfigSyncState? { didSet { if syncState != nil { syncFailure = nil } } }
+  /// Why the last read of `syncState` failed; what was read before stays.
+  private(set) var syncFailure: String?
   /// Whether the host allows paired devices to manage port forwards & file inbox remotely.
   var supportsRemoteDataControl: Bool { details?.remoteDataControl == true }
   /// Whether the host supports remote Cloud Sync management (`sync.*`).
@@ -149,7 +153,13 @@ final class HostAdminModel {
         } else {
           updateTracker.reconciledAfterReconnect(detailsVersion: readDetails.version, status: nil)
         }
-        if readDetails.sharing { self.sharing = try? await client.sharingStatus() }
+        if readDetails.sharing {
+          do {
+            self.sharing = try await client.sharingStatus()
+          } catch {
+            self.sharingFailure = host?.words(for: error) ?? self.sharingFailure
+          }
+        }
         if readDetails.computerUse == true {
           do {
             self.computerStatus = try await client.computerStatus()
@@ -179,7 +189,11 @@ final class HostAdminModel {
           self.inbox = nil
         }
         if readDetails.configSync == true {
-          self.syncState = try? await client.syncStatus()
+          do {
+            self.syncState = try await client.syncStatus()
+          } catch {
+            self.syncFailure = host?.words(for: error) ?? self.syncFailure
+          }
         } else {
           self.syncState = nil
         }
@@ -363,7 +377,22 @@ final class HostAdminModel {
 
   func refreshSync() async {
     guard let client, host?.state.isConnected == true else { return }
-    if let next = try? await client.syncStatus() { syncState = next }
+    do {
+      syncState = try await client.syncStatus()
+    } catch {
+      syncFailure = host?.words(for: error) ?? syncFailure
+    }
+  }
+
+  /// Another try at what the Cloud sync page shows, after its read failed.
+  func retrySync() {
+    syncFailure = nil
+    if details == nil { retryRead() } else { Task { await refreshSync() } }
+  }
+
+  private func retryRead() {
+    readError = nil
+    read()
   }
 
   func syncNow() async throws {
@@ -568,8 +597,19 @@ final class HostAdminModel {
 
   /// Reads the Kettu account's storage and pages again.
   func refreshSharing() async {
-    guard let client, details?.sharing == true, let status = try? await client.refreshSharing() else { return }
-    sharing = status
+    guard let client, host?.state.isConnected == true, details?.sharing == true else { return }
+    do {
+      if sharing == nil { sharing = try await client.sharingStatus() }
+      sharing = try await client.refreshSharing()
+    } catch {
+      sharingFailure = host?.words(for: error) ?? sharingFailure
+    }
+  }
+
+  /// Another try at what the Sharing page shows, after its read failed.
+  func retrySharing() {
+    sharingFailure = nil
+    if details == nil { retryRead() } else { Task { await refreshSharing() } }
   }
 
   /// The accounts to choose from when the token reaches several; nil once one is connected.

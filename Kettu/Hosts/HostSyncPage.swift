@@ -31,6 +31,17 @@ struct HostSyncPage: View {
 
   var body: some View {
     Form {
+      let reason =
+        host.state.isConnected ? admin.syncFailure ?? (admin.syncState == nil ? admin.readError : nil) : nil
+      if let reason {
+        Section {
+          (admin.syncState == nil
+            ? Text("Couldn't read the sync settings: \(reason)")
+            : Text("Couldn't refresh, so this may be out of date: \(reason)"))
+            .font(Typography.facts).foregroundStyle(Palette.dangerStrong)
+          Button("Retry") { admin.retrySync() }
+        }
+      }
       if let state = admin.syncState {
         if state.keyInitialized {
           power(state)
@@ -41,7 +52,7 @@ struct HostSyncPage: View {
         } else {
           noKey(state)
         }
-      } else {
+      } else if reason == nil {
         Section { LoadingRow(host: host) }
       }
     }
