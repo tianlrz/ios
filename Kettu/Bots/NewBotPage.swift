@@ -121,9 +121,9 @@ struct NewBotPage: View {
       }
     }
     .navigationDestination(isPresented: $writing) {
-      BotRoleEditor(name: trimmedName, role: role) { text in
+      BotRoleEditor(name: trimmedName, role: role) { text, _ in
         role = text
-        return true
+        return .done
       }
     }
     .drawer(isPresented: $picking) {

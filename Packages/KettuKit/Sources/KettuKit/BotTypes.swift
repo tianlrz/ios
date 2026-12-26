@@ -1173,6 +1173,8 @@ public struct BotView: Codable, Hashable, Sendable, Identifiable {
   public var createdAt: Double
   public var updatedAt: Double
   public var roleMarkdown: String
+  /// Names the text of `roleMarkdown`, for `BotChanges.expectedRoleHash`; nil from hosts that send none.
+  public var roleHash: String?
   public var status: BotStatus
   /// Work it finished that the user has not seen since last opening it.
   public var unread: Bool
@@ -1210,7 +1212,8 @@ public struct BotView: Codable, Hashable, Sendable, Identifiable {
     showWorkInProjects: Bool? = nil,
     roleChangedAt: Double? = nil, createdBy: BotCreatedBy? = nil, lastWorkAt: Double? = nil,
     idleDismissedAt: Double? = nil, createdAt: Double = 0, updatedAt: Double = 0,
-    roleMarkdown: String = "", status: BotStatus = .idle, unread: Bool = false, activeCount: Int = 0,
+    roleMarkdown: String = "",
+    roleHash: String? = nil, status: BotStatus = .idle, unread: Bool = false, activeCount: Int = 0,
     needsYouCount: Int = 0, pendingHostCount: Int = 0, todayCount: Int = 0, memoryCount: Int = 0,
     lastActivityAt: Double? = nil, webhookBaseUrl: String? = nil,
     webhookDeliveries: [BotWebhookDelivery]? = nil, channelReplies: [BotChannelReplyWait]? = nil,
@@ -1250,6 +1253,7 @@ public struct BotView: Codable, Hashable, Sendable, Identifiable {
     self.createdAt = createdAt
     self.updatedAt = updatedAt
     self.roleMarkdown = roleMarkdown
+    self.roleHash = roleHash
     self.status = status
     self.unread = unread
     self.activeCount = activeCount
@@ -1312,6 +1316,7 @@ public struct BotView: Codable, Hashable, Sendable, Identifiable {
     createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? 0
     updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
     roleMarkdown = try c.decodeIfPresent(String.self, forKey: .roleMarkdown) ?? ""
+    roleHash = try c.decodeIfPresent(String.self, forKey: .roleHash)
     status = try c.decodeIfPresent(BotStatus.self, forKey: .status) ?? (paused ? .paused : .idle)
     unread = try c.decodeIfPresent(Bool.self, forKey: .unread) ?? false
     activeCount = try c.decodeIfPresent(Int.self, forKey: .activeCount) ?? 0
@@ -1625,11 +1630,14 @@ public struct BotChanges: Codable, Hashable, Sendable {
   public var notify: BotNotify?
   public var collab: BotCollab?
   public var showWorkInProjects: Bool?
+  /// With `roleMarkdown`: the `roleHash` it was written over. The host refuses the change when ROLE.md
+  /// is no longer that text.
+  public var expectedRoleHash: String?
 
   enum CodingKeys: String, CodingKey {
     case name, handle, description, avatar, agentId, model, effort, grants, authorizedHosts, unassignedTargetPolicy,
       targetMode, targets, scope, ownerPermissionMode, limits, channels, roleMarkdown, paused, chatLevel, notify,
-      collab, showWorkInProjects
+      collab, showWorkInProjects, expectedRoleHash
   }
 
   public init(
@@ -1640,7 +1648,7 @@ public struct BotChanges: Codable, Hashable, Sendable {
     targets: [BotTargetRef]? = nil, scope: PermissionScope? = nil, ownerPermissionMode: String? = nil,
     limits: BotLimits? = nil, channels: BotChannelsConfig? = nil, roleMarkdown: String? = nil,
     paused: Bool? = nil, chatLevel: BotGrantLevel? = nil, notify: BotNotify? = nil, collab: BotCollab? = nil,
-    showWorkInProjects: Bool? = nil
+    showWorkInProjects: Bool? = nil, expectedRoleHash: String? = nil
   ) {
     self.name = name
     self.handle = handle
@@ -1666,6 +1674,7 @@ public struct BotChanges: Codable, Hashable, Sendable {
     self.notify = notify
     self.collab = collab
     self.showWorkInProjects = showWorkInProjects
+    self.expectedRoleHash = expectedRoleHash
   }
 
   public init(from decoder: any Decoder) throws {
@@ -1694,6 +1703,7 @@ public struct BotChanges: Codable, Hashable, Sendable {
     notify = try? c.decodeIfPresent(BotNotify.self, forKey: .notify)
     collab = try? c.decodeIfPresent(BotCollab.self, forKey: .collab)
     showWorkInProjects = try c.decodeIfPresent(Bool.self, forKey: .showWorkInProjects)
+    expectedRoleHash = try c.decodeIfPresent(String.self, forKey: .expectedRoleHash)
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -1728,6 +1738,7 @@ public struct BotChanges: Codable, Hashable, Sendable {
     try c.encodeIfPresent(notify, forKey: .notify)
     try c.encodeIfPresent(collab, forKey: .collab)
     try c.encodeIfPresent(showWorkInProjects, forKey: .showWorkInProjects)
+    try c.encodeIfPresent(expectedRoleHash, forKey: .expectedRoleHash)
   }
 }
 

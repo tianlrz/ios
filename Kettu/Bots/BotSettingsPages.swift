@@ -213,52 +213,82 @@ struct BotRolePage: View {
   let bot: BotView
 
   var body: some View {
-    BotRoleEditor(name: bot.name, role: bot.roleMarkdown, online: host.state.isConnected) { text in
+    BotRoleEditor(
+      name: bot.name, role: bot.roleMarkdown, hash: bot.roleHash, online: host.state.isConnected
+    ) { text, expected in
       do {
-        _ = try await host.updateBot(bot.id, changes: BotChanges(roleMarkdown: text))
-        return true
+        _ = try await host.updateBot(bot.id, changes: BotChanges(roleMarkdown: text, expectedRoleHash: expected))
+        return .done
+      } catch let error as HostRequestError where error.isRoleConflict {
+        return .conflict
       } catch {
         host.actionError = host.words(for: error)
-        return false
+        return .failed
       }
     }
   }
 }
 
-/// The page a role is written on, of a Bot that is there or one being made.
+/// The page a role is written on, of a Bot that is there or one being made. Text nobody has typed in
+/// follows a role changed elsewhere; typed text stays, and saving it over the newer role is asked.
 struct BotRoleEditor: View {
+  /// What became of a save: only `done` leaves the page.
+  enum Saved { case done, failed, conflict }
+  private enum Pane { case edit, preview, newer }
+
   let name: String
   let role: String
+  var hash: String?
   var online = true
-  /// Keeps the words; false leaves the page open.
-  let save: (String) async -> Bool
+  /// Keeps the words, written over the role `expected` names.
+  let save: (_ text: String, _ expected: String?) async -> Saved
 
-  @State private var text: String
-  @State private var preview = false
+  @State private var draft: BotRoleDraft
+  @State private var picked = Pane.edit
   @State private var saving = false
+  /// The computer said the role changed, which this device may not have heard yet.
+  @State private var refused = false
   @FocusState private var typing: Bool
   @Environment(\.dismiss) private var dismiss
 
-  init(name: String, role: String, online: Bool = true, save: @escaping (String) async -> Bool) {
+  init(
+    name: String, role: String, hash: String? = nil, online: Bool = true,
+    save: @escaping (_ text: String, _ expected: String?) async -> Saved
+  ) {
     self.name = name
     self.role = role
+    self.hash = hash
     self.online = online
     self.save = save
-    _text = State(initialValue: role)
+    _draft = State(initialValue: BotRoleDraft(role: role, hash: hash))
   }
+
+  private var changed: Bool { refused || draft.isBehind(role) }
+  private var pane: Pane { picked == .newer && !changed ? .edit : picked }
 
   var body: some View {
     VStack(spacing: 12) {
-      Segmented(selection: $preview, options: [false, true]) { $0 ? Text("Preview") : Text("Edit") }
-        .frame(maxWidth: 220)
-        .padding(.top, 2)
+      Segmented(
+        selection: Binding(get: { pane }, set: { picked = $0 }),
+        options: changed ? [.edit, .preview, .newer] : [Pane.edit, .preview]
+      ) {
+        switch $0 {
+        case .edit: Text("Edit")
+        case .preview: Text("Preview")
+        case .newer: Text("Newer")
+        }
+      }
+      .frame(maxWidth: changed ? 300 : 220)
+      .padding(.top, 2)
+      if changed { notice.padding(.horizontal, 16) }
       Group {
-        if preview {
+        if pane != .edit {
           ScrollView {
-            MarkdownText(markdown: text).frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            MarkdownText(markdown: pane == .newer ? role : draft.text)
+              .frame(maxWidth: .infinity, alignment: .leading).padding(16)
           }
         } else {
-          TextEditor(text: $text)
+          TextEditor(text: $draft.text)
             .font(Typography.mono(14.5, relativeTo: .callout))
             .foregroundStyle(Palette.ink)
             .scrollContentBackground(.hidden)
@@ -266,7 +296,7 @@ struct BotRoleEditor: View {
             .padding(.horizontal, 11)
             .padding(.vertical, 8)
             .overlay(alignment: .topLeading) {
-              if text.isEmpty {
+              if draft.text.isEmpty {
                 Text("What \(name) looks after, how it works, and how it hands in code.")
                   .font(Typography.mono(14.5, relativeTo: .callout)).foregroundStyle(Palette.faint)
                   .padding(16).allowsHitTesting(false)
@@ -289,17 +319,45 @@ struct BotRoleEditor: View {
     .toolbar {
       ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
       ToolbarItem(placement: .confirmationAction) {
-        Button("Save", action: keep).disabled(text == role || saving || !online)
+        Button("Save", action: keep)
+          .disabled(!draft.edited || draft.text == role || changed || saving || !online)
       }
     }
-    .onAppear { if text.isEmpty { typing = true } }
+    .onAppear { if draft.text.isEmpty { typing = true } }
+    .onChange(of: role) { draft.follow(role: role, hash: hash) }
+    .onChange(of: hash) { draft.follow(role: role, hash: hash) }
+  }
+
+  private var notice: some View {
+    Banner(tone: .warn, icon: .alert) {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("The role changed while you were editing.").fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 8) {
+          Button("Use newer") {
+            draft = BotRoleDraft(role: role, hash: hash)
+            refused = false
+          }
+          Button("Overwrite") {
+            draft.rebase(role: role, hash: hash)
+            refused = false
+            keep()
+          }
+          .disabled(saving || !online)
+        }
+        .buttonStyle(.secondary(.small))
+      }
+    }
   }
 
   private func keep() {
     saving = true
     Task {
       defer { saving = false }
-      if await save(text) { dismiss() }
+      switch await save(draft.text, draft.baseHash) {
+      case .done: dismiss()
+      case .conflict: refused = true
+      case .failed: break
+      }
     }
   }
 }
