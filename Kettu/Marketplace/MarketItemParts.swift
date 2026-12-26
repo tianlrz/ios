@@ -210,6 +210,17 @@ struct MarketToasts: ViewModifier {
 }
 
 extension View {
+  /// The page already shows its heading in the form. Keep its name in back history only.
+  func marketHistoryTitle(_ name: String) -> some View {
+    navigationTitle(Text(verbatim: name))
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .principal) {
+          Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+        }
+      }
+  }
+
   /// Says how the Marketplace's last change went at the foot of the page, but not while a sheet is up.
   func marketToasts(quiet: Bool, bottom: CGFloat = 10) -> some View {
     modifier(MarketToasts(quiet: quiet, bottom: bottom))

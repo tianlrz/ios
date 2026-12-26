@@ -101,8 +101,7 @@ struct MarketItemPage: View {
     }
     .deskForm()
     .contentMargins(.top, -6, for: .scrollContent)
-    .navigationTitle(Text(verbatim: ""))
-    .navigationBarTitleDisplayMode(.inline)
+    .marketHistoryTitle(itemTitle)
     .toolbar {
       if let link = shareLink {
         ToolbarItem(placement: .topBarTrailing) {
@@ -133,11 +132,15 @@ struct MarketItemPage: View {
     .task(id: holders.map(\.host.id)) { await readHere() }
   }
 
+  private var itemTitle: String {
+    catalogServer?.shownTitle(locale: WorkflowLocale.code) ?? item.title
+  }
+
   private var hero: some View {
     Section {
       MarketHero(
         art: catalogServer.map { model.art(.server($0)) } ?? model.art(item),
-        title: catalogServer?.shownTitle(locale: WorkflowLocale.code) ?? item.title,
+        title: itemTitle,
         kind: isSkill ? String(localized: "Skill") : String(localized: "MCP server"), publisher: publisher,
         verified: official, about: description
       ) {

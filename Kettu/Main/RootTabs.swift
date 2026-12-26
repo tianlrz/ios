@@ -50,6 +50,7 @@ struct RootTabs: View {
     }
     // The chosen tab is ink on the selected gray; the pages keep the blue tint.
     .tint(Palette.ink)
+    .navigationTitle(historyTitle)
     .toolbar(.hidden, for: .navigationBar)
     .kettuTabBarMinimizeOnScrollDown()
     .requestBarAccessory(!barless)
@@ -70,6 +71,16 @@ struct RootTabs: View {
       }
     }
     .onChange(of: app.section, initial: true) { tab = .section(app.section) }
+  }
+
+  /// The bar is hidden, but the back button's history menu still needs the selected tab's title.
+  private var historyTitle: Text {
+    switch app.section {
+    case .home: Text("Home")
+    case .library: Text("Library")
+    case .routines: Text("Routines")
+    case .computers: Text("Computers")
+    }
   }
 
   /// Wraps a tab root with the page blue tint (since `TabView` uses `Palette.ink` for the selected

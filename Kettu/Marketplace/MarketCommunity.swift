@@ -96,8 +96,7 @@ struct CommunityItemPage: View {
     }
     .deskForm()
     .contentMargins(.top, -6, for: .scrollContent)
-    .navigationTitle(Text(verbatim: ""))
-    .navigationBarTitleDisplayMode(.inline)
+    .marketHistoryTitle(historyTitle)
     .toolbar {
       if let link = shareLink {
         ToolbarItem(placement: .topBarTrailing) {
@@ -147,6 +146,13 @@ struct CommunityItemPage: View {
         skillFiles = await model.loadSkillFiles(id: kept.id, kind: "installed")
       }
     }
+  }
+
+  private var historyTitle: String {
+    if case .read(.listed(let listing, _, _))? = model.listings[listingId] {
+      return listing.shownName(locale: WorkflowLocale.code)
+    }
+    return name.isEmpty ? keptName ?? String(localized: "Marketplace") : name
   }
 
   private var keptName: String? {

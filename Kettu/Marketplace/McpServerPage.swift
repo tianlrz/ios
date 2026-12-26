@@ -69,8 +69,7 @@ struct McpServerPage: View {
       }
     }
     .deskForm()
-    .navigationTitle(Text(verbatim: ""))
-    .navigationBarTitleDisplayMode(.inline)
+    .marketHistoryTitle(server?.title ?? String(localized: "MCP server"))
     .marketSheets(model, $sheet)
     .navigationDestination(item: $openSession) { ref in
       if let host = app.host(ref.hostId) { SessionScreen(model: host.session(ref.sessionId)) }
