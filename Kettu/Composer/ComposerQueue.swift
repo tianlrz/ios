@@ -615,6 +615,26 @@ struct HeldMessages: View {
   var body: some View {
     ComposerTab {
       VStack(alignment: .leading, spacing: 4) {
+        ForEach(model.unconfirmed, id: \.pending?.requestId) { message in
+          HStack(spacing: 8) {
+            Image(icon: .clock).font(Typography.icon(14)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+              Text(verbatim: message.text.isEmpty ? (message.comments.first?.note ?? "") : message.text)
+                .font(.system(size: 14.5)).foregroundStyle(Palette.ink).lineLimit(1)
+              (model.host.state.isConnected ? Text("Checking whether it arrived") : Text("Checks when it is back"))
+                .font(.caption).foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 4)
+            Button {
+              withAnimation(.easeOut(duration: 0.18)) { model.putBackUnconfirmed(message) }
+            } label: {
+              Image(icon: .undo).font(Typography.icon(14)).foregroundStyle(Palette.ink3)
+                .frame(width: 30, height: 30).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Put back in the message box")
+          }
+        }
         ForEach(model.held) { message in
           HStack(spacing: 8) {
             Image(icon: .clock).font(Typography.icon(14)).foregroundStyle(.secondary)

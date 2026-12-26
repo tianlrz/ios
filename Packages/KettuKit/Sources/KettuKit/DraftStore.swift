@@ -78,11 +78,15 @@ public struct SessionDraft: Codable, Hashable, Sendable {
   public var pending: PendingSend?
   /// The shares whose text is already in the draft.
   public var appliedShares: [UUID]?
+  /// Messages sent from the box that the host has not answered, oldest first, kept so one the app
+  /// closed on can be asked about and put back.
+  public var sending: [Held]
 
   public init(
     text: String, items: [Item] = [], surfaces: [Surface] = [], held: [Held] = [], pending: PendingSend? = nil,
-    appliedShares: [UUID]? = nil
+    appliedShares: [UUID]? = nil, sending: [Held] = []
   ) {
+    self.sending = sending
     self.text = text
     self.items = items
     self.surfaces = surfaces
@@ -100,9 +104,10 @@ public struct SessionDraft: Codable, Hashable, Sendable {
     held = try container.decodeIfPresent([Held].self, forKey: .held) ?? []
     pending = try container.decodeIfPresent(PendingSend.self, forKey: .pending)
     appliedShares = try container.decodeIfPresent([UUID].self, forKey: .appliedShares)
+    sending = try container.decodeIfPresent([Held].self, forKey: .sending) ?? []
   }
 
-  public var isEmpty: Bool { text.isEmpty && items.isEmpty && surfaces.isEmpty && held.isEmpty }
+  public var isEmpty: Bool { text.isEmpty && items.isEmpty && surfaces.isEmpty && held.isEmpty && sending.isEmpty }
 
   /// A box's text once one that did not go is back: ahead of anything written since.
   public static func text(_ unsent: String, aheadOf written: String) -> String {

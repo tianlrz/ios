@@ -128,6 +128,12 @@ final class SessionModel {
   /// The send of the draft that got no answer, which the same message sent again goes on from; kept
   /// as long as the draft holds something.
   @ObservationIgnored private var pendingSend: PendingSend?
+  /// Messages sent from the box and not answered yet, as they are kept on disk.
+  @ObservationIgnored private var inFlight: [SessionDraft.Held] = []
+  /// Messages that were on their way when the app last closed, until the computer says whether they
+  /// arrived.
+  private(set) var unconfirmed: [SessionDraft.Held] = []
+  @ObservationIgnored private var arrivalCheck: Task<Void, Never>?
   /// Asks the computer whether that send arrived.
   @ObservationIgnored private var sendCheck: Task<Void, Never>?
   /// The agent that send switches to.
@@ -335,18 +341,20 @@ final class SessionModel {
       let options = runsWith
       heldQueue.restore(saved.held.map { HeldMessage(saved: $0, in: id, options: options) })
       pendingSend = saved.pending
+      unconfirmed = saved.sending.filter { $0.pending != nil }
       if saved.pending?.unsure == true { actionFailure = .unsure(host.unsureWords) }
     }
     attachments.changed = { [weak self] in self?.keepDraft() }
     attachments.persistNow = { [weak self] in await self?.persistDraftNow() }
     checkPendingSend()
+    checkUnconfirmed()
   }
 
   private func currentSessionDraft() -> SessionDraft {
     let (items, surfaces) = attachments.saved
     return SessionDraft(
       text: draft, items: items, surfaces: surfaces, held: held.map(\.saved), pending: pendingSend,
-      appliedShares: appliedShares.isEmpty ? nil : Array(appliedShares))
+      appliedShares: appliedShares.isEmpty ? nil : Array(appliedShares), sending: unconfirmed + inFlight)
   }
 
   /// Keeps what the box holds and the messages held on disk, so they outlive the app.
@@ -1283,6 +1291,75 @@ final class SessionModel {
     keepDraft(immediate: true)
   }
 
+  /// Keeps a message on disk from before the box empties until the computer answers its send.
+  private func keepSending(_ taken: Taken) {
+    let (items, surfaces) = taken.attachments.saved
+    inFlight.removeAll { $0.pending?.requestId == taken.send.requestId }
+    inFlight.append(
+      SessionDraft.Held(
+        text: taken.draft, comments: taken.comments.map { .init(passage: $0.passage, note: $0.note) },
+        items: items, surfaces: surfaces, pending: taken.send, switchTo: taken.switchTo))
+  }
+
+  /// The computer answered the send, so its message needs keeping no longer.
+  private func sendAnswered(_ send: PendingSend) {
+    guard inFlight.contains(where: { $0.pending?.requestId == send.requestId }) else { return }
+    inFlight.removeAll { $0.pending?.requestId == send.requestId }
+    keepDraft(immediate: true)
+  }
+
+  /// Asks the computer about the messages the app closed on: one that arrived goes, and one that did
+  /// not goes back into the box. Nothing is sent again by itself.
+  private func checkUnconfirmed() {
+    arrivalCheck?.cancel()
+    arrivalCheck = nil
+    guard !unconfirmed.isEmpty else { return }
+    let asked = unconfirmed
+    let client = host.client
+    arrivalCheck = Task { [weak self] in
+      var fates: [(SessionDraft.Held, PendingSend.Fate)] = []
+      for message in asked {
+        guard let fate = await message.pending?.fate(with: client) else { break }
+        fates.append((message, fate))
+      }
+      guard !Task.isCancelled else { return }
+      // The latest first, since each goes ahead of what the box holds.
+      for (message, fate) in fates.reversed() {
+        switch fate {
+        case .arrived: self?.dropUnconfirmed(message)
+        case .missing: self?.putBackUnconfirmed(message, missing: true)
+        case .unknown: self?.putBackUnconfirmed(message, missing: false)
+        }
+      }
+    }
+  }
+
+  private func dropUnconfirmed(_ message: SessionDraft.Held) {
+    unconfirmed.removeAll { $0.pending?.requestId == message.pending?.requestId }
+    keepDraft(immediate: true)
+  }
+
+  /// Puts a message the app closed on back into the box with its send, so one that arrives after
+  /// all is not run twice when sent again unchanged.
+  func putBackUnconfirmed(_ message: SessionDraft.Held, missing: Bool = false) {
+    guard let send = message.pending,
+      unconfirmed.contains(where: { $0.pending?.requestId == send.requestId })
+    else { return }
+    unconfirmed.removeAll { $0.pending?.requestId == send.requestId }
+    var taken = Taken(
+      draft: message.text,
+      attachments: DraftAttachments.Taken(saved: message.items, surfaces: message.surfaces),
+      comments: message.comments.map { PassageComment(passage: $0.passage, note: $0.note) }, send: send)
+    taken.switchTo = message.switchTo
+    putBack(taken, because: HostRequestError(code: "host_restarted", message: ""))
+    if missing {
+      actionFailure = ActionFailure(
+        words: String(localized: "\(host.displayName) never got this message, so it's back in the box."),
+        notSent: true)
+    }
+    Task { await attachments.confirmRestored() }
+  }
+
   /// 当前是否已有队列消息“立即发送”请求在途。
   var isSendingQueuedNow: Bool { queueSend.isSending }
 
@@ -1328,19 +1405,24 @@ final class SessionModel {
   }
 
   /// Empties the box for a message, keeping unsent tray attachments when `attachmentDisposition`
-  /// is `.preserveTrayAttachments`.
+  /// is `.preserveTrayAttachments`. With `keeps` the message stays on disk until its send is
+  /// answered.
   private func take(
-    attachmentDisposition: PermissionDenyAttachmentDisposition = .takeAll, options: String? = nil
+    attachmentDisposition: PermissionDenyAttachmentDisposition = .takeAll, options: String? = nil,
+    keeps: Bool, switchTo: SessionDraft.Held.Switch? = nil
   ) -> Taken {
     // Emptying the box drops it.
     let before = pendingSend
     let taking = attachments.take(disposition: attachmentDisposition)
     let message = PendingSend.message(
       text: draft, attachments: taking.records, surfaces: taking.saved.surfaces.map(\.token), comments: comments)
-    let taken = Taken(
+    var taken = Taken(
       draft: draft, attachments: taking, comments: comments,
       send: .next(after: before, scope: id, message: message, options: options ?? runsWith)
     )
+    taken.switchTo = switchTo
+    // Before the box empties, whose save would otherwise remove the file.
+    if keeps { keepSending(taken) }
     pendingSend = nil
     draft = ""
     comments = []
@@ -1349,6 +1431,7 @@ final class SessionModel {
 
   /// Puts back a message that did not go, ahead of anything written since, and says why.
   private func putBack(_ taken: Taken, because error: any Error) {
+    inFlight.removeAll { $0.pending?.requestId == taken.send.requestId }
     attachments.putBack(taken.attachments)
     comments = taken.comments + comments
     if !taken.draft.isEmpty {
@@ -1396,6 +1479,7 @@ final class SessionModel {
     Task {
       do {
         try await action()
+        sendAnswered(taken.send)
         suggestionState.endSend(hold, failed: false)
       } catch {
         suggestionState.endSend(hold, failed: true)
@@ -1551,6 +1635,7 @@ final class SessionModel {
       let asked = PendingSend.next(
         after: pendingSend, scope: id, message: PendingSend.message(text: draft), options: "side")
       let taken = Taken(draft: draft, attachments: .empty, comments: [], send: asked)
+      keepSending(taken)
       pendingSend = nil
       draft = ""
       sideChatOpen = true
@@ -1564,7 +1649,9 @@ final class SessionModel {
     let staged = stagedSwitch
     // One written behind a message that switches goes to the same agent.
     let target = staged ?? (holds ? held.last?.switchTo : nil)
-    var taken = take(options: target.map(Self.runsWith))
+    // A switch made now goes with its message; behind a running turn the pick stays the box's.
+    let switches = !holds && staged != nil && !session.isActivelyRunning && !session.isWaitingBackground
+    let taken = take(options: target.map(Self.runsWith), keeps: !holds, switchTo: switches ? staged : nil)
     let refs = taken.attachments.content
     let commented = taken.comments
     if holds {
@@ -1580,8 +1667,7 @@ final class SessionModel {
     }
     let message = Self.commentedMessage(commented, host.namingSessions(in: text))
     let content: [UserContent] = (message.isEmpty ? [] : [.text(message)]) + refs
-    if let target = staged, !session.isActivelyRunning, !session.isWaitingBackground {
-      taken.switchTo = target
+    if switches, let target = staged {
       cancelSwitch()
       let requestId = taken.send.requestId
       send(taken) {
@@ -1637,6 +1723,7 @@ final class SessionModel {
         do {
           let queuedId = try await self.host.client.queue(
             self.id, content: content, comments: marker, requestId: requestId)
+          self.sendAnswered(taken.send)
           self.recordQueued(queuedId, text: text, taken: taken)
           self.suggestionState.endSend(hold, failed: false)
           if let queuedId, !again {
@@ -1666,6 +1753,7 @@ final class SessionModel {
       Task {
         do {
           try await self.host.client.prompt(self.id, content: content, requestId: requestId)
+          self.sendAnswered(taken.send)
           self.suggestionState.endSend(hold, failed: false)
         } catch {
           self.suggestionState.endSend(hold, failed: true)
@@ -1692,10 +1780,10 @@ final class SessionModel {
     let optimisticId = again ? nil : appendOptimistic(content: content, steered: true)
     Task {
       do {
-        guard
-          let itemId = try await self.host.client.queue(
-            self.id, content: content, comments: comments, requestId: taken.send.requestId)
-        else { return }
+        let queuedId = try await self.host.client.queue(
+          self.id, content: content, comments: comments, requestId: taken.send.requestId)
+        self.sendAnswered(taken.send)
+        guard let itemId = queuedId else { return }
         self.recordQueued(itemId, text: text, taken: taken)
         do {
           try await self.host.client.steer(self.id, itemId: itemId)
@@ -1762,7 +1850,8 @@ final class SessionModel {
         comments: comments,
         hasAttachments: !attachments.isEmpty || !attachments.surfaces.isEmpty
       ),
-      let drafted = takeDraft(attachmentDisposition: plan.attachmentDisposition)
+      // An option that takes a note sends no id the computer could be asked about.
+      let drafted = takeDraft(attachmentDisposition: plan.attachmentDisposition, keeps: plan.steersDraft)
     else { return }
     let afterEntryId = thread?.order.last { !PendingOptimisticSend.isOptimistic(id: $0) }
     let content = drafted.content
@@ -1786,11 +1875,11 @@ final class SessionModel {
   /// The draft, comments, and selected attachments as content, emptying the taken parts of the
   /// box; nil when it cannot go.
   private func takeDraft(
-    attachmentDisposition: PermissionDenyAttachmentDisposition = .takeAll
+    attachmentDisposition: PermissionDenyAttachmentDisposition = .takeAll, keeps: Bool = true
   ) -> (taken: Taken, text: String, content: [UserContent], marker: QueuedComments?)? {
     let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
     guard canSend else { return nil }
-    let taken = take(attachmentDisposition: attachmentDisposition)
+    let taken = take(attachmentDisposition: attachmentDisposition, keeps: keeps)
     let message = Self.commentedMessage(taken.comments, host.namingSessions(in: text))
     let content: [UserContent] = (message.isEmpty ? [] : [.text(message)]) + taken.attachments.content
     let marker = PassageComment.queuedMarker(taken.comments, text: text)
@@ -1807,10 +1896,10 @@ final class SessionModel {
     afterEntryId: String? = nil,
     snapshot: LocalQueuedPromptSnapshot? = nil
   ) async throws {
-    guard
-      let itemId = try await host.client.queue(
-        id, content: content, comments: comments, requestId: send.requestId)
-    else { return }
+    let queuedId = try await host.client.queue(
+      id, content: content, comments: comments, requestId: send.requestId)
+    sendAnswered(send)
+    guard let itemId = queuedId else { return }
     if let snapshot { queueEdit.recordQueued(itemId: itemId, snapshot: snapshot) }
     do {
       try await host.client.sendNow(id, itemId: itemId)
@@ -1870,6 +1959,7 @@ final class SessionModel {
   /// into the box.
   func sendHeld() {
     checkPendingSend()
+    checkUnconfirmed()
     heldQueue.startDrain(
       canSend: { [weak self] in
         guard let self else { return false }

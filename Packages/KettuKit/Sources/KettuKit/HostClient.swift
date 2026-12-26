@@ -234,6 +234,14 @@ public struct HostClient: Sendable {
     return result["sent"]?.boolValue ?? false
   }
 
+  /// Whether the send `requestId` to `scope` ran; nil while the host still runs it.
+  public func sendRan(_ requestId: String, to scope: String) async throws -> Bool? {
+    let result = try await channel.request(
+      "sessions.checkSend", ["scope": .string(scope), "requestId": .string(requestId)])
+    if result["sent"]?.boolValue == true { return true }
+    return result["pending"]?.boolValue == true ? nil : false
+  }
+
   /// Queues a prompt behind the running turn; nil when the host sent it at once. `comments` marks
   /// a message built from comments on passages, for its queue row; hosts before 0.1.15 drop it.
   /// `requestId` is as in `prompt`; a repeat gets the first one's answer.

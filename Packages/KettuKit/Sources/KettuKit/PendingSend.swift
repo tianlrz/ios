@@ -106,6 +106,40 @@ public struct PendingSend: Codable, Hashable, Sendable {
   }
 }
 
+extension PendingSend {
+  /// What became of a send the app closed on, as the host says.
+  public enum Fate: Equatable, Sendable {
+    case arrived
+    /// The host never ran it.
+    case missing
+    /// The host is too old to tell.
+    case unknown
+  }
+
+  /// Asks the host until it can say. Nil when cancelled or the host was not reached for too long,
+  /// so the send stays kept and is asked about again.
+  @MainActor
+  public func fate(
+    with client: HostClient,
+    wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+  ) async -> Fate? {
+    for duration in Self.waits {
+      if duration > .zero {
+        do { try await wait(duration) } catch { return nil }
+      }
+      guard !Task.isCancelled else { return nil }
+      do {
+        if let ran = try await client.sendRan(requestId, to: scope) { return ran ? .arrived : .missing }
+      } catch let error as HostRequestError where error.code == "unknown_method" {
+        return .unknown
+      } catch {
+        // Not reached now; asked again.
+      }
+    }
+    return nil
+  }
+}
+
 /// Sends from places that keep no draft on disk, each message once: one whose answer never came
 /// keeps its `requestId`, which the same message sent again from there carries.
 @MainActor

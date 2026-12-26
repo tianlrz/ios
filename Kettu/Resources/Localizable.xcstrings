@@ -417,6 +417,16 @@
         }
       }
     },
+    "%@ never got this message, so it's back in the box.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 没有收到这条消息，已放回输入框。"
+          }
+        }
+      }
+    },
     "%@ only supports %@ — applied as a per-layer override; other layers stay on %@.": {
       "localizations": {
         "zh-Hans": {
@@ -10182,6 +10192,26 @@
         }
       }
     },
+    "Checking whether it arrived": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在确认是否送达"
+          }
+        }
+      }
+    },
+    "Checks when it is back": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复连接后确认"
+          }
+        }
+      }
+    },
     "Goes to %@ after this turn": {
       "localizations": {
         "zh-Hans": {
@@ -10208,6 +10238,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "继续等"
+          }
+        }
+      }
+    },
+    "Put back in the message box": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放回输入框"
           }
         }
       }

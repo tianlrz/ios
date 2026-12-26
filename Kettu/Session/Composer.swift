@@ -341,7 +341,7 @@ struct ComposerArea: View {
           .transition(.move(edge: .bottom).combined(with: .opacity))
       } else if !displayedQueue.isEmpty {
         let canTuckUnderTray =
-          model.held.isEmpty
+          model.held.isEmpty && model.unconfirmed.isEmpty
         ComposerQueue(
           model: model,
           queue: displayedQueue,
@@ -354,7 +354,7 @@ struct ComposerArea: View {
         )
         .zIndex(0)
       }
-      if !model.held.isEmpty {
+      if !model.held.isEmpty || !model.unconfirmed.isEmpty {
         HeldMessages(model: model).transition(.move(edge: .bottom).combined(with: .opacity))
       }
       ComposerTray(dimmed: !connected && !reconnecting, folded: isKeyboardDocked) {
