@@ -104,13 +104,34 @@ private let refused = HostRequestError(code: "invalid_params", message: "No")
     let kept = try #require(next(nil, "Go").failed(with: dropped))
     let held = next(nil, "Later")
     let store = DraftStore(folder: folder, delay: 60)
-    await store.saveAndFlush(
-      SessionDraft(text: "Go", held: [.init(text: "Later", pending: held)], pending: kept), for: "s1", on: "h1")
+    let draft = SessionDraft(
+      text: "Go", held: [.init(text: "Later", comments: [.init(passage: "Later quote", note: "Held")], pending: held)],
+      pending: kept, comments: [.init(passage: "First line\nSecond line", note: "Unsent")])
+    await store.saveAndFlush(draft, for: "s1", on: "h1")
     let read = try #require(DraftStore(folder: folder, delay: 60).draft("s1", on: "h1"))
+    #expect(read == draft)
     #expect(read.pending == kept)
     #expect(read.held.first?.pending == held)
     // Nothing left to send: the send goes with the draft.
     #expect(SessionDraft(text: "", pending: kept).isEmpty)
+  }
+
+  @Test func commentsAloneKeepADraftUntilTheLastOneIsRemoved() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "kettu-comments-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = DraftStore(folder: folder, delay: 60)
+    var draft = SessionDraft(
+      text: "", comments: [.init(passage: "Same", note: "First"), .init(passage: "Same", note: "Second")])
+    #expect(!draft.isEmpty)
+    await store.saveAndFlush(draft, for: "s1", on: "h1")
+    #expect(DraftStore(folder: folder).draft("s1", on: "h1") == draft)
+    draft.comments.removeFirst()
+    await store.saveAndFlush(draft, for: "s1", on: "h1")
+    #expect(DraftStore(folder: folder).draft("s1", on: "h1")?.comments.map(\.note) == ["Second"])
+    draft.comments.removeAll()
+    #expect(draft.isEmpty)
+    await store.saveAndFlush(draft, for: "s1", on: "h1")
+    #expect(DraftStore(folder: folder).draft("s1", on: "h1") == nil)
   }
 
   @Test func readsDraftsFromBeforeSendsHadIds() throws {
@@ -119,6 +140,7 @@ private let refused = HostRequestError(code: "invalid_params", message: "No")
       "held": [["text": "Later", "comments": [], "items": [], "surfaces": []]],
     ]
     let draft = try old.decode(as: SessionDraft.self)
+    #expect(draft.comments.isEmpty)
     #expect(draft.pending == nil && draft.held.first?.pending == nil)
   }
 

@@ -70,6 +70,8 @@ public struct SessionDraft: Codable, Hashable, Sendable {
   }
 
   public var text: String
+  /// Unsent passage comments, separate from those already in held messages.
+  public var comments: [Held.Comment]
   public var items: [Item]
   public var surfaces: [Surface]
   /// Oldest first.
@@ -81,9 +83,10 @@ public struct SessionDraft: Codable, Hashable, Sendable {
 
   public init(
     text: String, items: [Item] = [], surfaces: [Surface] = [], held: [Held] = [], pending: PendingSend? = nil,
-    appliedShares: [UUID]? = nil
+    appliedShares: [UUID]? = nil, comments: [Held.Comment] = []
   ) {
     self.text = text
+    self.comments = comments
     self.items = items
     self.surfaces = surfaces
     self.held = held
@@ -91,10 +94,11 @@ public struct SessionDraft: Codable, Hashable, Sendable {
     self.appliedShares = appliedShares?.isEmpty == true ? nil : appliedShares
   }
 
-  /// Drafts saved before messages were held, or sends had ids, have none.
+  /// Older drafts may lack passage comments, held messages or send IDs.
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     text = try container.decode(String.self, forKey: .text)
+    comments = try container.decodeIfPresent([Held.Comment].self, forKey: .comments) ?? []
     items = try container.decode([Item].self, forKey: .items)
     surfaces = try container.decode([Surface].self, forKey: .surfaces)
     held = try container.decodeIfPresent([Held].self, forKey: .held) ?? []
@@ -102,7 +106,7 @@ public struct SessionDraft: Codable, Hashable, Sendable {
     appliedShares = try container.decodeIfPresent([UUID].self, forKey: .appliedShares)
   }
 
-  public var isEmpty: Bool { text.isEmpty && items.isEmpty && surfaces.isEmpty && held.isEmpty }
+  public var isEmpty: Bool { text.isEmpty && comments.isEmpty && items.isEmpty && surfaces.isEmpty && held.isEmpty }
 
   /// A box's text once one that did not go is back: ahead of anything written since.
   public static func text(_ unsent: String, aheadOf written: String) -> String {
