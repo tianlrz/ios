@@ -476,12 +476,19 @@ final class RoutinesStore {
   func duplicate(_ host: HostModel, _ routine: Routine) {
     Task {
       do {
-        let draft = RoutineDraft(
+        var draft = RoutineDraft(
           name: String(localized: "\(routine.name) copy"), prompt: routine.prompt, agentId: routine.agentId,
           projectPath: routine.projectPath, options: routine.options, schedule: routine.schedule,
           scope: routine.scope, timeLimitMinutes: routine.timeLimitMinutes)
-        let copy = try await host.client.createRoutine(draft)
-        put(host.id, try await host.client.updateRoutine(copy.id, [.enabled(false)]))
+        draft.carry(over: routine)
+        put(host.id, try await host.client.createRoutineOff(draft))
+      } catch let left as RoutineLeftOn {
+        put(host.id, left.routine)
+        actionError = String(
+          localized: "“\(left.routine.name)” was made but is still on. Turn it off, or it runs on its schedule.")
+      } catch let lost where PendingSend.mayHaveArrived(lost) {
+        actionError = String(
+          localized: "No answer came. The copy may have been made, and be on: check the list and turn it off.")
       } catch {
         actionError = host.words(for: error)
       }

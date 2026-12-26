@@ -296,6 +296,15 @@ public struct Routine: Codable, Hashable, Sendable, Identifiable {
   public var scope: PermissionScope
   public var timeLimitMinutes: Int
   public var enabled: Bool
+  // Settings only a copy reads here; each is nil when the routine or an older computer has none.
+  /// Folders outside its project that its runs may read.
+  public var readRoots: [String]?
+  public var inheritBotAgent: Bool?
+  public var permissionMode: String?
+  public var allowSubsessions: Bool?
+  public var reportPolicy: String?
+  public var keptRunSessions: Int?
+  public var keepAllRunSessions: Bool?
   public var createdAt: Double
   public var updatedAt: Double
   public var checkedThrough: Double
@@ -524,6 +533,16 @@ public struct RoutineDraft: Hashable, Sendable {
   public var schedule: Schedule
   public var scope: PermissionScope
   public var timeLimitMinutes: Int
+  // What a copy takes along (`carry`); a new routine leaves these out.
+  public var botId: String?
+  public var readRoots: [String]?
+  public var inheritBotAgent: Bool?
+  public var permissionMode: String?
+  public var allowSubsessions: Bool?
+  public var reportPolicy: String?
+  public var keptRunSessions: Int?
+  public var keepAllRunSessions: Bool?
+  public var enabled: Bool?
 
   public init(
     name: String = "", prompt: String = "", agentId: String = "claude-code", projectPath: String? = nil,
@@ -540,14 +559,37 @@ public struct RoutineDraft: Hashable, Sendable {
     self.timeLimitMinutes = timeLimitMinutes
   }
 
+  /// The settings of `routine` that have no field on the New routine page, as the desktop's
+  /// `duplicateRoutineDraft` takes them.
+  public mutating func carry(over routine: Routine) {
+    botId = routine.botId
+    readRoots = routine.readRoots
+    inheritBotAgent = routine.inheritBotAgent
+    permissionMode = routine.permissionMode
+    allowSubsessions = routine.allowSubsessions
+    reportPolicy = routine.reportPolicy
+    keptRunSessions = routine.keptRunSessions
+    keepAllRunSessions = routine.keepAllRunSessions
+  }
+
   public var json: JSONValue {
     get throws {
-      [
+      var json: JSONObject = [
         "name": .string(name), "prompt": .string(prompt), "agentId": .string(agentId),
         "projectPath": projectPath.map(JSONValue.string) ?? .null, "options": try JSONValue(encoding: options),
         "trigger": try JSONValue(encoding: RoutineTrigger(schedule: schedule)),
         "scope": try JSONValue(encoding: scope), "timeLimitMinutes": .int(timeLimitMinutes),
       ]
+      json["botId"] = botId.map(JSONValue.string)
+      json["readRoots"] = readRoots.map { .array($0.map(JSONValue.string)) }
+      json["inheritBotAgent"] = inheritBotAgent.map(JSONValue.bool)
+      json["permissionMode"] = permissionMode.map(JSONValue.string)
+      json["allowSubsessions"] = allowSubsessions.map(JSONValue.bool)
+      json["reportPolicy"] = reportPolicy.map(JSONValue.string)
+      json["keptRunSessions"] = keptRunSessions.map(JSONValue.int)
+      json["keepAllRunSessions"] = keepAllRunSessions.map(JSONValue.bool)
+      json["enabled"] = enabled.map(JSONValue.bool)
+      return .object(json)
     }
   }
 }

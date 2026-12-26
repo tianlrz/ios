@@ -7,6 +7,27 @@ extension HostClient {
     try await call("routines.create", try draft.json)
   }
 
+  /// Makes `draft` switched off. Computers drop `enabled` from `routines.create` and make it on, so
+  /// one that does is then asked to turn it off, again after each of `waits` while that fails.
+  /// `RoutineLeftOn` once none got through.
+  public func createRoutineOff(
+    _ draft: RoutineDraft, waits: [Duration] = [.seconds(1), .seconds(3), .seconds(8)]
+  ) async throws -> Routine {
+    var draft = draft
+    draft.enabled = false
+    let made = try await createRoutine(draft)
+    guard made.enabled else { return made }
+    var waits = waits[...]
+    while true {
+      do {
+        return try await updateRoutine(made.id, [.enabled(false)])
+      } catch {
+        guard let wait = waits.popFirst() else { throw RoutineLeftOn(routine: made) }
+        try? await Task.sleep(for: wait)
+      }
+    }
+  }
+
   /// Changes are merged into one update, as the host applies them together.
   public func updateRoutine(_ routineId: String, _ changes: [RoutineChange]) async throws -> Routine {
     var merged: JSONObject = [:]
@@ -55,4 +76,9 @@ extension HostClient {
       "routines.answerChange",
       ["sessionId": .string(sessionId), "entryId": .string(entryId), "decision": .string(decision.rawValue)])
   }
+}
+
+/// A routine that was made to be off and is still on: it runs on its schedule until turned off.
+public struct RoutineLeftOn: Error {
+  public let routine: Routine
 }
