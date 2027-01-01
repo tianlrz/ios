@@ -120,6 +120,10 @@ public struct ThreadOutlineBarLayout: Equatable, Sendable {
     count > 1 ? step * Double(count - 1) : 0
   }
 
+  /// Whether the messages sit so close that their ticks would read as a second scroll bar
+  /// beside the thumb.
+  public var isCrowded: Bool { count > 1 && step < 6 }
+
   /// Vertical coordinate of the last tick.
   public var bottom: Double {
     top + span

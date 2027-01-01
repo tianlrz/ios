@@ -639,12 +639,15 @@ private struct OutlineTicks: View, Equatable {
         let isRead = activeRead == index
         let tick: CGFloat = isPicked ? 20 : grabbed ? 13 : 7
         let trailing: CGFloat = trailingClearance + (grabbed ? 8 : 4)
+        // In a long thread the thumb stands alone until it is grabbed; what a find matched stays.
+        let drawn = hit || grabbed || !bar.isCrowded
         Capsule()
           .fill(
             hit
               ? Palette.limitWarn
               : isPicked ? Palette.ink : Palette.ink.opacity(grabbed ? 0.36 : isRead ? 0.5 : 0.24)
           )
+          .opacity(drawn ? 1 : 0)
           .frame(width: tick, height: hit ? 3 : 2)
           .position(x: max(tick / 2, width - trailing - tick / 2), y: CGFloat(bar.y(forIndex: index)))
       }
